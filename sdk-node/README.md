@@ -54,6 +54,8 @@ at: compile-time checks, zero runtime cost.
 
 ## What you can do
 
+See [direct file uploads](../README.md#direct-file-uploads) for the optional storage transport used by both upload methods.
+
 | Task | How |
 |---|---|
 | Read credentials | `ctx.credentialAs<Credential>()` |

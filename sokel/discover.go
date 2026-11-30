@@ -44,6 +44,8 @@ type access struct {
 	// MinProtocol is the oldest wire protocol the platform accepts. Checked before connecting, so an
 	// SDK that is too old stops with an upgrade hint instead of failing to register forever.
 	MinProtocol int `json:"min_protocol"`
+	// FileDirectUpload is advertised by a platform that understands metadata-only upload frames.
+	FileDirectUpload bool `json:"file_direct_upload"`
 	// Token is only set by enrollment, which exchanges a deployment key for a real access token.
 	Token string `json:"-"`
 	// AccessToken is the group's access token inside an offline SOKEL_ACCESS bundle (the platform

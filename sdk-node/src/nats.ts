@@ -26,6 +26,8 @@ import { SDKTooOld, checkProtocol } from "./protocol.js";
 import { NoTransport, errorFields } from "./errors.js";
 import type { FileRuntime, Frame, SokelFile } from "./runtime.js";
 import { fetchPayload, payloadGroup, publishPayload } from "./payload.js";
+import { sendDirectUpload } from "./direct-upload.js";
+import type { UploadGrant } from "./direct-upload.js";
 
 /** Replicas of a group share one queue: each call goes to exactly one of them. */
 export const QUEUE_GROUP = "sokel-workers";
@@ -41,17 +43,19 @@ const FILE_TIMEOUT_MS = 30_000;
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
-/** Exchange file bytes with the platform over the same NATS connection. The plugin never needs HTTP
- * access to the platform, so a plugin behind NAT works the same way. */
+/** Exchange references over NATS, with chunked transfer when direct upload is unavailable. */
 export class NatsFiles implements FileRuntime {
   /** `ticket`: the call's ticket. The platform signs one per call naming the workspace it belongs to,
    * and a file moved while handling that call sends it back -- so a replica serving the whole
    * platform files its output under the calling workspace and reads only that workspace's files. */
-  constructor(private readonly nc: NatsConnection, private readonly token: string, private readonly ticket = "") {}
+  constructor(
+    private readonly nc: NatsConnection, private readonly token: string,
+    private readonly ticket = "", private readonly directUpload = false,
+  ) {}
 
   /** A copy bound to one call's ticket (empty outside a call, where the platform falls back). */
   withTicket(ticket: string): NatsFiles {
-    return new NatsFiles(this.nc, this.token, ticket ?? "");
+    return new NatsFiles(this.nc, this.token, ticket ?? "", this.directUpload);
   }
 
   async fetch(f: SokelFile): Promise<Uint8Array> {
@@ -73,12 +77,23 @@ export class NatsFiles implements FileRuntime {
 
   /** Whole bytes. Delegates to storeStream: the chunking protocol should have one implementation. */
   async store(name: string, mime: string, data: Uint8Array): Promise<SokelFile> {
-    return this.storeStream(name, mime, (async function* () { yield data; })());
+    return this.storeStream(name, mime, (async function* () { yield data; })(), data.length);
   }
 
   /** **Stream while reading**; memory stays at one chunk. The platform already writes into blob
    * storage chunk by chunk. */
-  async storeStream(name: string, mime: string, src: AsyncIterable<Uint8Array>): Promise<SokelFile> {
+  async storeStream(name: string, mime: string, src: AsyncIterable<Uint8Array>, size = 0): Promise<SokelFile> {
+    if (this.directUpload && size > 0) {
+      const grant = await this.uploadMetadata<UploadGrant>({ action: "prepare", name, mime, size });
+      if (grant.direct) {
+        await sendDirectUpload(grant, src, size);
+        const { file } = await this.uploadMetadata<{ file?: SokelFile }>({
+          action: "complete", upload_id: grant.uploadId,
+        });
+        if (!file) throw new Error("the platform returned no file reference");
+        return file;
+      }
+    }
     let uploadId = "";
     let seq = 0;
     let pending = Buffer.alloc(0);
@@ -104,6 +119,17 @@ export class NatsFiles implements FileRuntime {
       seq += 1;
     }
     throw new Error("the upload never got a final-chunk reply (should not happen)");
+  }
+
+  private async uploadMetadata<T>(frame: Record<string, unknown>): Promise<T> {
+    const result = await this.nc.request(
+      "sokel.file.put",
+      enc.encode(JSON.stringify({ ...frame, token: this.token, ticket: this.ticket })),
+      { timeout: FILE_TIMEOUT_MS },
+    );
+    const reply = JSON.parse(dec.decode(result.data)) as T & { error?: string };
+    if (reply.error) throw new Error(reply.error);
+    return reply;
   }
 
   private async putChunk(
@@ -166,7 +192,7 @@ export class NatsTransport {
     const host = hostname();
     const instanceId = stableInstanceId(p.token);
     const startedAt = new Date().toISOString();
-    const files = new NatsFiles(nc, p.token);
+    const files = new NatsFiles(nc, p.token, "", acc.file_direct_upload === true);
     let notifySubject = "";
     const largeSubjects = new Set<string>();
 
@@ -445,6 +471,8 @@ export interface Access {
   inbox_prefix?: string;
   /** The oldest wire protocol the platform accepts; absent from an older platform. */
   min_protocol?: number;
+  /** Metadata-only upload phases supported by this platform. */
+  file_direct_upload?: boolean;
 }
 
 export async function discover(endpoint: string, token: string, network: BrokerNetwork = brokerNetwork()): Promise<Access> {

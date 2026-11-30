@@ -140,7 +140,7 @@ cd my-plugin && sokel-gen generate . && go build ./...
 | `SOKEL_VERSION` | 否 | 副本自报版本的兜底值 |
 
 与 broker 部署在同一 Kubernetes 集群的插件设置 `SOKEL_BROKER_NETWORK=internal`，并在平台配置
-broker 内网地址。`SOKEL_ENDPOINT` 可保持原值：它用于 HTTP 发现，调用、心跳和文件传输通过选中的
+broker 内网地址。`SOKEL_ENDPOINT` 可保持原值：它用于 HTTP 发现，调用、心跳和文件传输的控制请求通过选中的
 broker 通信。外部插件保持默认 `public` 即可。内网地址必须是单个 `nats://` 或 `tls://` URL，包含
 主机名和可选端口（默认 `4222`），不能带内嵌凭据、路径、查询参数、片段、空白或多个候选地址。
 内网配置缺失或无效时明确报错；即使 broker 广播其他服务器，重连也只会拨选中的主机和端口。
@@ -149,6 +149,10 @@ broker 通信。外部插件保持默认 `public` 即可。内网地址必须是
 无法访问平台 HTTP 时，导出所需网络的离线接入包，并留空 `SOKEL_BROKER_NETWORK`。包中的 `url`
 已经选定，内网包还携带 `network: "internal"`，保证重连仍限制在该地址；不含 `network` 的旧包行为不变。
 内网选择需要更新插件镜像/SDK，仅向旧镜像增加环境变量不会生效。旧 SDK 以及默认/公网副本继续使用 `nats.url`。
+
+### 文件直传
+
+平台开启 `SOKEL_DIRECT_UPLOAD` 并在接入信息声明能力后，Go、Node 和 Python SDK 会自动把符合条件的文件直传平台对象存储。上传方法及返回的文件引用格式保持原样。Broker 只传申请凭证和确认请求。插件副本需要能通过 HTTPS 访问目标桶。Go SDK 使用离线接入包时，需在启用后重新导出。未知长度的流、空文件、超过 512 MiB 的文件和发往存储连接器的上传继续走 broker 分块传输。
 
 ### 连接恢复
 

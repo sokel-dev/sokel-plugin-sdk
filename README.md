@@ -159,7 +159,8 @@ Everything comes from `SOKEL_`-prefixed environment variables. Exactly one of `S
 For a replica deployed in the same Kubernetes cluster as the broker, set
 `SOKEL_BROKER_NETWORK=internal` and configure the platform's internal broker address. The platform
 URL in `SOKEL_ENDPOINT` can stay unchanged: it is used for HTTP discovery, while calls, heartbeats
-and file transfers use the selected broker. External replicas keep the default `public` behavior.
+and file transfer metadata use the selected broker. External replicas keep the default `public` behavior.
+
 The internal address must be a single `nats://` or `tls://` URL with a hostname and an optional port
 (default `4222`), without embedded credentials, path, query, fragment, whitespace or alternative
 addresses. Missing or invalid internal configuration fails explicitly. Reconnects remain restricted
@@ -172,6 +173,15 @@ unset. The bundle's `url` is already selected; an internal bundle also carries `
 so its reconnects stay restricted. Old bundles without `network` retain their existing behavior.
 Internal selection requires an updated plugin image/SDK; adding the environment variable to an
 older image does not enable it. Old SDKs and default/public replicas keep using `nats.url`.
+
+### Direct file uploads
+
+When the platform enables `SOKEL_DIRECT_UPLOAD` and advertises it in connection info, the Go, Node
+and Python SDKs automatically upload eligible files to platform object storage. Existing upload APIs
+return the same file reference. The broker carries only the authorization and completion requests.
+Replicas need outbound HTTPS to the bucket. In the Go SDK, re-export offline access bundles after
+enabling the capability. Files without a known length, empty files, files over 512 MiB and uploads
+routed to a storage connector use the chunked broker transfer.
 
 ### Connection recovery
 

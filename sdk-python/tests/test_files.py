@@ -22,6 +22,26 @@ class FakeNC:
         return types.SimpleNamespace(data=json.dumps(self._replies(subject, req)).encode())
 
 
+async def test_direct_file_upload_uses_metadata_only_broker_frames(monkeypatch):
+    stored = []
+
+    def put(grant, src, size):
+        assert grant["url"] == "https://bucket.example/object"
+        stored.append(src.read(size))
+
+    monkeypatch.setattr("sokel.nats_transport.send_direct_upload", put)
+    nc = FakeNC(lambda _, frame: (
+        {"direct": True, "uploadId": "f_test", "url": "https://bucket.example/object"}
+        if frame["action"] == "prepare" else {"file": {"id": "f_test"}}
+    ))
+    files = NatsFiles(nc, "plugin-token", direct_upload=True).with_ticket("ticket")
+    result = await files.store("report.pdf", "application/pdf", b"report")
+    assert result.id == "f_test"
+    assert stored == [b"report"]
+    assert [frame["action"] for _, frame in nc.sent] == ["prepare", "complete"]
+    assert all(subject == "sokel.file.put" and frame["ticket"] == "ticket" and "data" not in frame for subject, frame in nc.sent)
+
+
 async def test_fetch_walks_chunks_until_last():
     payload = b"0123456789"
 

@@ -2,6 +2,8 @@
  * dedicated channel (§6 of the protocol). */
 
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { once } from "node:events";
 import { test } from "node:test";
 
 import { NatsFiles } from "../src/nats.js";
@@ -17,6 +19,41 @@ class FakeNC {
     return { data: new TextEncoder().encode(JSON.stringify(this.reply(subject, req))) };
   }
 }
+
+test("direct upload transfers the body to storage and uses metadata-only broker requests", async (t) => {
+  let payload = "";
+  const bucket = createServer(async (req, res) => {
+    assert.equal(req.method, "PUT");
+    assert.equal(req.headers["if-none-match"], "*");
+    assert.equal(req.headers["content-length"], "6");
+    assert.equal(req.headers.authorization, undefined);
+    for await (const chunk of req) payload += chunk.toString();
+    res.end();
+  }).listen(0, "127.0.0.1");
+  t.after(() => bucket.close());
+  await once(bucket, "listening");
+  const addr = bucket.address();
+  assert.ok(addr && typeof addr === "object");
+  const nc = new FakeNC((_s, frame) => frame.action === "prepare" ? {
+    direct: true, uploadId: "f_test", method: "PUT", url: `http://127.0.0.1:${addr.port}/file`,
+    headers: { "If-None-Match": "*", "Content-Type": "application/pdf" },
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+  } : { file: { id: "f_test" } });
+  const f = await new NatsFiles(nc as never, "token", "", true).withTicket("ticket").store("report.pdf", "application/pdf", Buffer.from("report"));
+  assert.equal(f.id, "f_test");
+  assert.equal(payload, "report");
+  assert.deepEqual(nc.sent.map(([s, r]) => [s, r.action, r.ticket, r.data]), [
+    ["sokel.file.put", "prepare", "ticket", undefined],
+    ["sokel.file.put", "complete", "ticket", undefined],
+  ]);
+});
+
+test("a declined direct upload remains chunked", async () => {
+  const nc = new FakeNC((_s, frame) => frame.action === "prepare" ? { direct: false } : { file: { id: "f_legacy" } });
+  const f = await new NatsFiles(nc as never, "token", "", true).store("x.txt", "text/plain", Buffer.from("x"));
+  assert.equal(f.id, "f_legacy");
+  assert.equal(nc.sent[1][1].data, "eA==");
+});
 
 test("fetching a file: pull chunk by chunk until last", async () => {
   const payload = Buffer.from("0123456789");

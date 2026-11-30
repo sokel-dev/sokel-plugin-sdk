@@ -28,6 +28,7 @@ from nats.aio.msg import Msg
 from . import contract as C
 from . import env
 from .broker_network import InternalBrokerClient, broker_network, internal_broker_url
+from .direct_upload import remaining_size, send_direct_upload
 from .events import CredEntry, SourceCtx, desired_source_creds, SourceSupervisor
 from .plugin import Plugin
 from .errors import NoTransport, Retryable, error_fields
@@ -48,20 +49,20 @@ FILE_TIMEOUT = 30
 
 
 class NatsFiles:
-    """Exchange file bytes with the platform over the same NATS connection. The plugin never needs
-    HTTP access to the platform, so a plugin behind NAT works the same way."""
+    """Exchange file references over NATS, with chunked transfer when direct upload is unavailable."""
 
-    def __init__(self, nc: Any, token: str, ticket: str = "") -> None:
+    def __init__(self, nc: Any, token: str, ticket: str = "", direct_upload: bool = False) -> None:
         self._nc = nc
         self._token = token
         # The call's ticket: the platform signs one per call naming the workspace it belongs to, and a
         # file moved while handling that call sends it back -- so a replica serving the whole platform
         # files its output under the calling workspace and reads only that workspace's files.
         self._ticket = ticket
+        self._direct_upload = direct_upload
 
     def with_ticket(self, ticket: str) -> "NatsFiles":
         """A copy bound to one call's ticket (empty outside a call, where the platform falls back)."""
-        return NatsFiles(self._nc, self._token, ticket or "")
+        return NatsFiles(self._nc, self._token, ticket or "", self._direct_upload)
 
     async def fetch(self, f: File) -> bytes:
         fid = f.id or (f.url.rsplit("/", 1)[-1] if f.url else "")
@@ -84,12 +85,29 @@ class NatsFiles:
         """Whole bytes. Delegates to store_stream: the chunking protocol should have one implementation."""
         return await self.store_stream(name, mime, io.BytesIO(data))
 
+    async def _upload_metadata(self, **frame: Any) -> Dict[str, Any]:
+        req = json.dumps({**frame, "token": self._token, "ticket": self._ticket}).encode()
+        resp = await self._nc.request("sokel.file.put", req, timeout=FILE_TIMEOUT)
+        result = json.loads(resp.data)
+        if result.get("error"):
+            raise RuntimeError(result["error"])
+        return result
+
     async def store_stream(self, name: str, mime: str, src: Any) -> File:
         """**Stream while reading**; memory stays at one chunk.
 
         The platform already writes into blob storage chunk by chunk — the bottleneck was only ever
         on the plugin side.
         """
+        size = remaining_size(src) if self._direct_upload else 0
+        if size > 0:
+            grant = await self._upload_metadata(action="prepare", name=name, mime=mime, size=size)
+            if grant.get("direct"):
+                await asyncio.to_thread(send_direct_upload, grant, src, size)
+                result = await self._upload_metadata(action="complete", upload_id=grant["uploadId"])
+                if not result.get("file"):
+                    raise RuntimeError("the platform returned no file reference")
+                return File(**result["file"])
         upload_id = ""
         seq = 0
         while True:
@@ -166,7 +184,7 @@ class NatsTransport:
         host = socket.gethostname()
         instance_id = stable_instance_id(p.token)
         started_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-        files = NatsFiles(nc, p.token)
+        files = NatsFiles(nc, p.token, direct_upload=acc.get("file_direct_upload") is True)
         state: Dict[str, Any] = {"notify": ""}
         large_subjects = set()
 

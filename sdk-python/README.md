@@ -49,6 +49,8 @@ python main.py
 
 ## What you can do
 
+See [direct file uploads](../README.md#direct-file-uploads) for the optional storage transport used by both upload methods.
+
 | Task | How |
 |---|---|
 | Read credentials | `credential(ctx)` → the generated `Credential` model |

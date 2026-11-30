@@ -84,12 +84,11 @@ type fileRuntime interface {
 	storeReader(ctx context.Context, name, mime string, r io.Reader) (*File, error)
 }
 
-// natsFiles exchanges file bytes with the platform over the existing NATS connection, 1MB per chunk,
-// one request-reply each. The plugin never needs HTTP access to the platform, so a plugin behind NAT
-// works the same way.
+// natsFiles exchanges file references and, when direct upload is unavailable, file bytes over NATS.
 type natsFiles struct {
-	nc    *nats.Conn
-	token string
+	nc           *nats.Conn
+	token        string
+	directUpload bool
 	// req overrides nc.Request (tests capture the frames); nil means the connection.
 	req func(subj string, data []byte, timeout time.Duration) (*nats.Msg, error)
 	// violation reports the last permissions violation seen on the connection ("" = none); a timeout then
@@ -194,6 +193,13 @@ func (n natsFiles) store(ctx context.Context, name, mime string, data []byte) (*
 // whole first. The platform already writes into its blob writer chunk by chunk — the bottleneck was
 // only ever on the plugin side.
 func (n natsFiles) storeReader(ctx context.Context, name, mime string, r io.Reader) (*File, error) {
+	if n.directUpload {
+		if size := directUploadSize(r); size > 0 {
+			if f, err := n.tryDirectUpload(ctx, name, mime, size, r); f != nil || err != nil {
+				return f, err
+			}
+		}
+	}
 	uploadID := ""
 	buf := make([]byte, fileChunk)
 	for seq := 0; ; seq++ {

@@ -40,6 +40,8 @@ python main.py
 
 ## 能力一览
 
+两个上传方法均可使用平台的[文件直传](../README.zh-CN.md#文件直传)。
+
 | 要做的事 | 怎么写 |
 |---|---|
 | 读凭证 | `credential(ctx)` → 生成的 `Credential` 模型 |

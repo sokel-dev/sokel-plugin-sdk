@@ -190,7 +190,7 @@ func (natsTransport) run(p *Plugin) error {
 		subject, name, creds, err = register()
 	}
 
-	rt := natsFiles{nc: nc, token: p.cfg.Token, violation: lastViolation} // file bytes travel in chunks over this same connection
+	rt := natsFiles{nc: nc, token: p.cfg.Token, violation: lastViolation, directUpload: acc.FileDirectUpload}
 	// QueueSubscribe: replicas of a group share one queue, so each call reaches exactly one of them.
 	// A plain Subscribe was used once — every call was broadcast, every replica executed it (duplicating
 	// POST-style side effects!), and whoever answered first won.

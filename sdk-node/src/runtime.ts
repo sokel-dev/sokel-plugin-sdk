@@ -25,7 +25,7 @@ export interface FileRuntime {
   fetch(f: SokelFile): Promise<Uint8Array>;
   store(name: string, mime: string, data: Uint8Array): Promise<SokelFile>;
   /** Stream while reading: memory stays at one chunk regardless of file size. */
-  storeStream(name: string, mime: string, src: AsyncIterable<Uint8Array>): Promise<SokelFile>;
+  storeStream(name: string, mime: string, src: AsyncIterable<Uint8Array>, size?: number): Promise<SokelFile>;
 }
 
 // Good enough: anything unrecognised becomes application/octet-stream, and the platform stores
@@ -163,6 +163,7 @@ export class Ctx {
    */
   async uploadFile(path: string, name?: string, mime?: string): Promise<SokelFile> {
     const { createReadStream, readFileSync } = await import("node:fs");
+    const { stat } = await import("node:fs/promises");
     const { basename, extname } = await import("node:path");
     const fname = name ?? basename(path);
     const ftype = mime ?? MIME_BY_EXT[extname(fname).toLowerCase()] ?? "application/octet-stream";
@@ -170,6 +171,8 @@ export class Ctx {
       const data = readFileSync(path);
       return { name: fname, mime: ftype, size: data.length, data };
     }
-    return this.files.storeStream(fname, ftype, createReadStream(path));
+    const info = await stat(path);
+    const src = (async function* () { yield* createReadStream(path); })();
+    return this.files.storeStream(fname, ftype, src, info.isFile() ? info.size : undefined);
   }
 }
