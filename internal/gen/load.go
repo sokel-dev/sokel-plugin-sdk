@@ -21,9 +21,9 @@ import (
 // loops, constants and helper functions, all of which source-level parsing would have to reimplement,
 // whereas running the code once gets everything right.
 //
-// dir is the schema package's directory (the throwaway program goes in .sokelgen/ underneath it and is
-// deleted afterwards — it has to be inside the same module to import the package); importPath is that
-// package's import path.
+// dir is the schema package's directory. The throwaway program runs as part of the same module
+// so it can import the schema package, including packages under internal/. importPath is the
+// schema package's import path.
 func LoadDeclarations(dir, importPath string, types []string) ([]OpIO, error) {
 	if len(types) == 0 {
 		return nil, fmt.Errorf("there are no Schema types to load")
@@ -78,19 +78,34 @@ func LoadDeclarations(dir, importPath string, types []string) ([]OpIO, error) {
 // declarations (httpcore/plugin, llmcore/plugin) can be generated too without plugin-core having to
 // depend on the SDK in return. When the declarations are in the same package, importPath is empty and
 // the types are referenced directly.
-// runLoader writes the declaration-reading program into .sokelgen/, runs it once and returns its
-// stdout.
+// runLoader overlays a temporary program inside the schema module so the source tree stays untouched.
 func runLoader(dir, src string) ([]byte, error) {
-	tmpDir := filepath.Join(dir, ".sokelgen")
-	if err := os.MkdirAll(tmpDir, 0o755); err != nil {
+	schemaDir, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	tmpDir, err := os.MkdirTemp("", "sokelgen-")
+	if err != nil {
 		return nil, fmt.Errorf("failed to create the temporary directory: %w", err)
 	}
 	defer os.RemoveAll(tmpDir)
-	if err := os.WriteFile(filepath.Join(tmpDir, "main.go"), []byte(src), 0o644); err != nil {
+	mainFile := filepath.Join(tmpDir, "main.go")
+	if err := os.WriteFile(mainFile, []byte(src), 0o600); err != nil {
 		return nil, fmt.Errorf("failed to write the temporary program: %w", err)
 	}
-	cmd := exec.Command("go", "run", "./.sokelgen")
-	cmd.Dir = dir
+	virtualDir := "." + filepath.Base(tmpDir)
+	overlay, err := json.Marshal(map[string]map[string]string{
+		"Replace": {filepath.Join(schemaDir, virtualDir, "main.go"): mainFile},
+	})
+	if err != nil {
+		return nil, err
+	}
+	overlayPath := filepath.Join(tmpDir, "overlay.json")
+	if err := os.WriteFile(overlayPath, overlay, 0o600); err != nil {
+		return nil, fmt.Errorf("failed to write the temporary overlay: %w", err)
+	}
+	cmd := exec.Command("go", "run", "-overlay", overlayPath, "./"+virtualDir)
+	cmd.Dir = schemaDir
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()

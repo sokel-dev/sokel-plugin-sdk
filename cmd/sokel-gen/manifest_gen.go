@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	sokelgen "github.com/sokel-dev/sokel-plugin-sdk/internal/gen"
@@ -37,33 +36,6 @@ func goPkgName(dir string) string {
 		return pkg.Name
 	}
 	return "main"
-}
-
-// writeOrCheck writes each generated file, or in check mode reports the stale ones without writing.
-func writeOrCheck(dir string, files map[string]string, check bool) ([]string, error) {
-	names := make([]string, 0, len(files))
-	for n := range files {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	var stale []string
-	for _, name := range names {
-		path := filepath.Join(dir, name)
-		if check {
-			old, rerr := os.ReadFile(path)
-			switch {
-			case rerr != nil:
-				stale = append(stale, name+" does not exist (changed manifest.yml without generating?)")
-			case string(old) != files[name]:
-				stale = append(stale, name+" is stale")
-			}
-			continue
-		}
-		if err := os.WriteFile(path, []byte(files[name]), 0o644); err != nil {
-			return nil, fmt.Errorf("writing %s: %w", path, err)
-		}
-	}
-	return stale, nil
 }
 
 // generateManifest generates (or checks) the output of one manifest-declared plugin.
@@ -101,6 +73,8 @@ func generateManifest(manifestPath string, check, quiet bool, langFlag string) e
 			dir := m.Dir()
 			if t.Out != "" {
 				dir = filepath.Join(m.Dir(), t.Out)
+			}
+			if !check {
 				if err := os.MkdirAll(dir, 0o755); err != nil {
 					return fmt.Errorf("creating directory %s: %w", dir, err)
 				}
@@ -109,7 +83,7 @@ func generateManifest(manifestPath string, check, quiet bool, langFlag string) e
 			if gerr != nil {
 				return gerr
 			}
-			st, werr := writeOrCheck(dir, files, check)
+			st, werr := writeOrCheckGoOutputs(dir, files, check)
 			if werr != nil {
 				return werr
 			}

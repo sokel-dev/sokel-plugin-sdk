@@ -4,9 +4,40 @@
 package gen
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestRunLoaderPreservesExistingStagingDirectory(t *testing.T) {
+	dir := t.TempDir()
+	legacyDir := filepath.Join(dir, ".sokelgen")
+	if err := os.Mkdir(legacyDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(path, contents string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(dir, "go.mod"), "module demo\n\ngo 1.23.0\n")
+	legacyMain := filepath.Join(legacyDir, "main.go")
+	const original = "package main\n"
+	write(legacyMain, original)
+	out, err := runLoader(dir, "package main\nfunc main() {}")
+	if err != nil || len(out) != 0 {
+		t.Fatalf("run loader: %q, %v", out, err)
+	}
+	if got, err := os.ReadFile(legacyMain); err != nil || string(got) != original {
+		t.Fatalf("loader changed an existing file: %q, %v", got, err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("loader left files in the source directory: %v, %v", entries, err)
+	}
+}
 
 // End to end: from a schema package's source, find the Schema types, generate and run a throwaway
 // program, and get the complete declarations back. It uses a real package (internal/demoschema) rather

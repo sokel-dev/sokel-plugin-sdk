@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	sokelgen "github.com/sokel-dev/sokel-plugin-sdk/internal/gen"
@@ -185,32 +184,20 @@ func generateOne(dir, schemaSub string, check, quiet bool) error {
 		files["zz_events.go"] = func() (string, error) { return sokelgen.RenderEvents(pkgName, sch, events, common) }
 	}
 
-	names := make([]string, 0, len(files))
-	for name := range files {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-
-	for _, name := range names {
-		src, err := files[name]()
+	outputs := make(map[string]string, len(files))
+	for name, render := range files {
+		src, err := render()
 		if err != nil {
 			return err
 		}
-		path := filepath.Join(dir, name)
-		if check {
-			// "changed the source, forgot to regenerate" is how codegen usually fails; CI stops it here.
-			old, rerr := os.ReadFile(path)
-			if rerr != nil {
-				return fmt.Errorf("%s does not exist", name)
-			}
-			if string(old) != src {
-				return fmt.Errorf("%s is stale", name)
-			}
-			continue
-		}
-		if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
-			return fmt.Errorf("writing %s: %w", path, err)
-		}
+		outputs[name] = src
+	}
+	stale, err := writeOrCheckGoOutputs(dir, outputs, check)
+	if err != nil {
+		return err
+	}
+	if len(stale) > 0 {
+		return fmt.Errorf("%s", strings.Join(stale, "; "))
 	}
 	if quiet {
 		return nil
@@ -219,7 +206,7 @@ func generateOne(dir, schemaSub string, check, quiet bool) error {
 	if check {
 		verb = "up to date:"
 	}
-	fmt.Printf("sokel-gen: %s %s (%d operations)\n", verb, strings.Join(names, " / "), len(l.ops))
+	fmt.Printf("sokel-gen: %s %s (%d operations)\n", verb, strings.Join(goOutputNames(outputs), " / "), len(l.ops))
 	return nil
 }
 
