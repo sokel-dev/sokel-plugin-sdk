@@ -181,13 +181,34 @@ async def test_store_stream_walks_chunks_without_loading_everything():
             out["file"] = {"id": "f_stream", "name": req["name"]}
         return out
 
-    import io
-
     nc = FakeNC(reply)
     f = await NatsFiles(nc, "t").store_stream("big.mp4", "video/mp4", io.BytesIO(data))
     assert [r["seq"] for _, r in nc.sent] == [0, 1, 2]
     assert [r["last"] for _, r in nc.sent] == [False, False, True]
     assert f.id == "f_stream"
+
+
+@pytest.mark.parametrize("data", [b"0123456789abcdef", b"0123456789abcdefghi"])
+async def test_store_stream_accumulates_short_reads_until_eof(monkeypatch, data):
+    monkeypatch.setattr("sokel.nats_transport.FILE_CHUNK", 8)
+
+    class ShortReader(io.BytesIO):
+        def read(self, size):
+            return super().read(min(size, 3))
+
+    def reply(subject, req):
+        if req["last"]:
+            return {"file": {"id": "f_stream"}}
+        return {"upload_id": "up_9"}
+
+    nc = FakeNC(reply)
+    await NatsFiles(nc, "t").store_stream("fixture.txt", "text/plain", ShortReader(data))
+
+    frames = [req for _, req in nc.sent]
+    chunks = [base64.b64decode(req["data"]) for req in frames]
+    assert b"".join(chunks) == data
+    assert chunks == [data[:8], data[8:16], data[16:]]
+    assert [req["last"] for req in frames] == [False, False, True]
 
 
 async def test_upload_file_streams_from_disk(tmp_path):

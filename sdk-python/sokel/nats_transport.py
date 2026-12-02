@@ -112,8 +112,14 @@ class NatsFiles:
         seq = 0
         while True:
             chunk = src.read(FILE_CHUNK)
-            # A short read means EOF. An empty file still makes one round (last=True, 0 bytes),
-            # otherwise the platform has no session to close out.
+            if 0 < len(chunk) < FILE_CHUNK:
+                chunk = bytearray(chunk)
+                while len(chunk) < FILE_CHUNK:
+                    part = src.read(FILE_CHUNK - len(chunk))
+                    if len(part) == 0:
+                        break
+                    chunk.extend(part)
+            # An empty file still needs a final chunk to close out the session.
             last = len(chunk) < FILE_CHUNK
             req = json.dumps(
                 {
