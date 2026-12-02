@@ -135,10 +135,10 @@ Every one of them exists because of a failure that only shows up **after** publi
 | Version agreement | Package version differs from the tag — afterwards there is no way to trace a package back to a commit |
 | `sokel-gen check ./examples` | Declaration changed without regenerating — the shipped SDK disagrees with the examples in the repo |
 | Three language suites + golden | One SDK's understanding of the protocol drifted |
-| `dist/src/index.js` present in `npm pack --dry-run` | `dist` is not in version control; skip the build and you ship an **empty package** — it installs fine and fails at import |
+| npm tarball contains the JS entry point, type declarations, and license | Prevents publishing an incomplete package. Node tests and builds use the committed pnpm lockfiles |
 | `sokel/plugin.py` present in the sdist | The same thing in Python (a misconfigured `packages` ships an empty shell) |
 | No hard-coded `__version__` in the package | Distribution metadata and `sokel.__version__` disagreeing — 0.2.0 shipped saying `0.1.0` |
-| PyPI publishes the artifacts built by `verify` | Rebuilding could produce something other than what was just checked |
+| npm and PyPI publish the artifacts built by `verify` | Keeps the contents checked during verification and the published packages identical |
 
 ## After publishing
 

@@ -39,6 +39,8 @@ jobs:
         with: { go-version: '1.25', cache-dependency-path: go.sum }
       - uses: actions/setup-node@v4
         with: { node-version: '22' }
+      - uses: pnpm/action-setup@v4
+        with: { version: '10.32.1' }
       - uses: actions/setup-python@v5
         with: { python-version: '3.12' }
 
@@ -97,7 +99,7 @@ jobs:
 
       - name: Node SDK tests
         working-directory: sdk-node
-        run: npm install --no-package-lock && npm test
+        run: pnpm install --frozen-lockfile && pnpm test
 
       - name: Python SDK tests
         run: |
@@ -106,15 +108,24 @@ jobs:
 
       - name: Reference plugin contract == golden (Node side)
         working-directory: examples/kitchen-sink/node
-        run: npm install --no-package-lock && npm test
+        run: pnpm install --frozen-lockfile && pnpm test
 
-      # Look inside the package before it goes out: dist/ is not in version control, so forgetting to
-      # build produces an **empty package** — which still "installs successfully" and only blows up on
-      # import.
-      - name: Package contents
+      # The npm job publishes this exact archive. The compiled entry points only exist after the
+      # SDK test step builds the package with the locked dependencies.
+      - name: Build and check the npm tarball
         run: |
-          (cd sdk-node && npm pack --dry-run 2>&1 | tee /tmp/npm-pack.txt)
-          grep -q 'dist/src/index.js' /tmp/npm-pack.txt || { echo "::error::the npm package has no dist/src/index.js"; exit 1; }
+          mkdir npm-dist
+          (cd sdk-node && npm pack --ignore-scripts --pack-destination ../npm-dist)
+          tar -tzf npm-dist/*.tgz > "$RUNNER_TEMP/npm-package-files.txt"
+          for path in package/dist/src/index.js package/dist/src/index.d.ts package/LICENSE; do
+            grep -Fxq "$path" "$RUNNER_TEMP/npm-package-files.txt" || {
+              echo "::error::the npm package has no $path"
+              exit 1
+            }
+          done
+
+      - name: Build and check Python packages
+        run: |
           pip install build twine
           python -m build sdk-python
           twine check sdk-python/dist/*
@@ -127,6 +138,11 @@ jobs:
         with:
           name: python-dist
           path: sdk-python/dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm-dist
+          path: npm-dist/*.tgz
+          if-no-files-found: error
 
   publish-npm:
     needs: verify
@@ -137,20 +153,17 @@ jobs:
       contents: read
       id-token: write # OIDC: both npm's trusted publishing and the provenance attestation use it
     steps:
-      - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: '22', registry-url: 'https://registry.npmjs.org' }
       # Trusted publishing needs npm >= 11.5.1, and the npm bundled with Node 22 is older. Without
       # this the publish falls back to looking for a token and fails with a 401 — a confusing way to
       # learn the npm version is the problem.
       - run: npm install -g npm@latest
-      - working-directory: sdk-node
-        run: npm install --no-package-lock
+      - uses: actions/download-artifact@v4
+        with: { name: npm-dist, path: dist }
       - name: Publish to npm
-        working-directory: sdk-node
-        # No token: the package has a trusted publisher configured, so npm authenticates over OIDC and
-        # attaches provenance by itself. `npm publish` is the same command either way.
-        run: npm publish
+        # Trusted publishing authenticates over OIDC and attaches provenance to the verified tarball.
+        run: npm publish --ignore-scripts dist/*.tgz
 
   publish-pypi:
     needs: verify

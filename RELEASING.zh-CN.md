@@ -125,9 +125,9 @@ Go 那侧不需要等流水线——tag 推上去 `go get github.com/sokel-dev/s
 | 版本一致性 | 包版本与 tag 对不上 → 之后没法从代码追回「这个包是哪次提交」 |
 | `sokel-gen check ./examples` | 改了声明没重新生成 → 发出去的 SDK 与仓库里的示例对不上 |
 | 三语言测试 + golden | 某个 SDK 对协议的理解漂了 |
-| `npm pack --dry-run` 里有 `dist/src/index.js` | `dist` 不在版本库里，忘了 build 就发出一个**空包**——装上去照样成功，import 才炸 |
+| npm 压缩包包含 JS 入口、类型声明和许可证 | 防止发布缺少文件的包。Node 测试和构建使用已提交的 pnpm 锁文件 |
 | sdist 里有 `sokel/plugin.py` | 同上的 Python 版（`packages` 配错时装上去是个空壳） |
-| PyPI 发的是 verify 构建的**同一批文件** | 重新构建就可能与刚检过的不是同一个包 |
+| npm 和 PyPI 发布 verify 构建的**同一批文件** | 确保发布包与验收时检查的文件一致 |
 
 ## 发完对一下
 
