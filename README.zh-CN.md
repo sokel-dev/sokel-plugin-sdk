@@ -89,9 +89,14 @@ Go 这边**两条路生成出来的 API 一模一样**——`OnXxx` / `RegisterC
 ## 上手
 
 ```bash
-sokel-gen init ./my-plugin                 # 或 -lang python|ts，或 -lang go -manifest
-cd my-plugin && sokel-gen generate . && go build ./...
+sokel-gen init ./my-plugin                 # Go 项目也可以加 -manifest 使用清单声明
+cd my-plugin
+go mod tidy
+sokel-gen generate .
+go build ./...
 ```
+
+[Python](sdk-python/README.zh-CN.md) 和 [TypeScript](sdk-node/README.zh-CN.md) 请参照对应语言的上手指南。
 
 出来的东西**当场就能跑通**：里面那个 `hello` 是真操作，不是占位注释，而且两份文档都给你备好了。
 从一个能跑的东西开始，省掉一整轮「这几块到底怎么拼」的试错。

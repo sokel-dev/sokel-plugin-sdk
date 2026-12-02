@@ -83,13 +83,13 @@ func runInit(args []string) error {
 	}
 
 	fmt.Printf("sokel-gen: scaffolded a plugin in %s (%d files)\n\n", dir, len(files))
-	fmt.Print(nextSteps(*lang, dir))
+	fmt.Print(nextSteps(*lang, dir, *manifest))
 	return nil
 }
 
 // nextSteps are the lines to type next to get the scaffold running.
 // Half a scaffold's value is the files, the other half is these lines.
-func nextSteps(lang, dir string) string {
+func nextSteps(lang, dir string, manifest bool) string {
 	switch lang {
 	case "python":
 		return fmt.Sprintf(`Next:
@@ -110,14 +110,18 @@ Change the contract in manifest.yml, then re-run sokel-gen generate .
 Change the contract in manifest.yml, then re-run sokel-gen generate .
 `, dir)
 	}
+	declaration := "schema/schema.go"
+	if manifest {
+		declaration = "manifest.yml"
+	}
 	return fmt.Sprintf(`Next:
   cd %s
-  go mod tidy      # fetch the SDK
-  sokel-gen        # schema/ -> zz_*.go
+  go mod tidy          # fetch the SDK
+  sokel-gen generate . # %s -> zz_*.go
   go build ./...
 
-Change the contract in schema/schema.go, then re-run sokel-gen.
-`, dir)
+Change the contract in %s, then re-run sokel-gen generate .
+`, dir, declaration, declaration)
 }
 
 // scaffold returns relative path -> contents.

@@ -102,9 +102,14 @@ through one path, and an unknown key is an error rather than a silently dropped 
 ## Getting started
 
 ```bash
-sokel-gen init ./my-plugin                 # -lang python|ts, or -lang go -manifest
-cd my-plugin && sokel-gen generate . && go build ./...
+sokel-gen init ./my-plugin                 # add -manifest for a Go manifest
+cd my-plugin
+go mod tidy
+sokel-gen generate .
+go build ./...
 ```
+
+For [Python](sdk-python/README.md) or [TypeScript](sdk-node/README.md), follow the language's quickstart.
 
 What comes out **runs end to end already** — the `hello` operation in it is real, not a placeholder
 comment, and it ships with both documents a plugin needs. Starting from something that runs saves a

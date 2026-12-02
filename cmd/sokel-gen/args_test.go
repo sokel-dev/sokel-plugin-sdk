@@ -68,6 +68,24 @@ func TestInitHonoursLangAfterDir(t *testing.T) {
 	}
 }
 
+func TestGoInitNextStepsMatchDeclaration(t *testing.T) {
+	for _, tc := range []struct {
+		manifest bool
+		file     string
+	}{
+		{false, "schema/schema.go"},
+		{true, "manifest.yml"},
+	} {
+		t.Run(tc.file, func(t *testing.T) {
+			steps := nextSteps("go", "demo", tc.manifest)
+			tidy, generate := strings.Index(steps, "go mod tidy"), strings.Index(steps, "sokel-gen generate .")
+			if tidy < 0 || generate < tidy || !strings.Contains(steps, "Change the contract in "+tc.file) {
+				t.Fatalf("incorrect Go scaffold instructions:\n%s", steps)
+			}
+		})
+	}
+}
+
 // Same lesson for export: `export yaml ./x -schema mysch` used to parse up to ./x and silently keep the
 // default schema directory. The custom name has to reach the loader.
 func TestExportHonoursSchemaAfterDir(t *testing.T) {
