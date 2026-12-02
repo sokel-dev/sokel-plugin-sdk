@@ -137,6 +137,7 @@ Every one of them exists because of a failure that only shows up **after** publi
 | Three language suites + golden | One SDK's understanding of the protocol drifted |
 | npm tarball contains the JS entry point, type declarations, and license | Prevents publishing an incomplete package. Node tests and builds use the committed pnpm lockfiles |
 | `sokel/plugin.py` present in the sdist | The same thing in Python (a misconfigured `packages` ships an empty shell) |
+| `sokel/py.typed` present in the wheel | Lets downstream type checkers use the SDK's inline annotations |
 | No hard-coded `__version__` in the package | Distribution metadata and `sokel.__version__` disagreeing — 0.2.0 shipped saying `0.1.0` |
 | npm and PyPI publish the artifacts built by `verify` | Keeps the contents checked during verification and the published packages identical |
 

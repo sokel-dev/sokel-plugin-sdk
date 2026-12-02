@@ -133,6 +133,15 @@ jobs:
           # installs as an empty shell, `pip install` succeeds, and only import sokel fails.
           tar tzf sdk-python/dist/*.tar.gz | grep -q 'sokel/plugin.py' \
             || { echo "::error::the sdist has no sokel/plugin.py"; exit 1; }
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          wheel, = Path("sdk-python/dist").glob("*.whl")
+          with ZipFile(wheel) as package:
+              if "sokel/py.typed" not in package.namelist():
+                  raise SystemExit("the wheel has no sokel/py.typed")
+          PY
 
       - uses: actions/upload-artifact@v4
         with:

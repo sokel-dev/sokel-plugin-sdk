@@ -127,6 +127,7 @@ Go 那侧不需要等流水线——tag 推上去 `go get github.com/sokel-dev/s
 | 三语言测试 + golden | 某个 SDK 对协议的理解漂了 |
 | npm 压缩包包含 JS 入口、类型声明和许可证 | 防止发布缺少文件的包。Node 测试和构建使用已提交的 pnpm 锁文件 |
 | sdist 里有 `sokel/plugin.py` | 同上的 Python 版（`packages` 配错时装上去是个空壳） |
+| wheel 里有 `sokel/py.typed` | 下游类型检查器可以使用 SDK 的类型注解 |
 | npm 和 PyPI 发布 verify 构建的**同一批文件** | 确保发布包与验收时检查的文件一致 |
 
 ## 发完对一下
