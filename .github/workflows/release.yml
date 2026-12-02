@@ -210,20 +210,32 @@ jobs:
           VERSION: ${{ needs.verify.outputs.version }}
         run: |
           set -euo pipefail
-          mkdir -p dist
+          dist="$PWD/dist"
+          mkdir -p "$dist"
+          bundle=$(mktemp -d)
+          trap 'rm -rf "$bundle"' EXIT
+          mkdir "$bundle/third-party"
+          cp LICENSE "$bundle/LICENSE"
+          go mod download gopkg.in/yaml.v3
+          yaml_dir=$(go list -m -f '{{.Dir}}' gopkg.in/yaml.v3)
+          cp "$yaml_dir/LICENSE" "$bundle/third-party/yaml.v3-LICENSE"
+          cp "$yaml_dir/NOTICE" "$bundle/third-party/yaml.v3-NOTICE"
+          cp "$(go env GOROOT)/LICENSE" "$bundle/third-party/Go-LICENSE"
+          licenses=(LICENSE third-party/yaml.v3-LICENSE third-party/yaml.v3-NOTICE third-party/Go-LICENSE)
           for target in darwin/amd64 darwin/arm64 linux/amd64 linux/arm64 windows/amd64 windows/arm64; do
             os=${target%/*}; arch=${target#*/}
             bin=sokel-gen; [ "$os" = windows ] && bin=sokel-gen.exe
             CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
-              -ldflags "-s -w -X main.version=v${VERSION}" -o "dist/$bin" ./cmd/sokel-gen
+              -ldflags "-s -w -X main.version=v${VERSION}" -o "$bundle/$bin" ./cmd/sokel-gen
+            archive="$dist/sokel-gen_${VERSION}_${os}_${arch}"
             if [ "$os" = windows ]; then
-              (cd dist && zip -q "sokel-gen_${VERSION}_${os}_${arch}.zip" "$bin" && rm "$bin")
+              (cd "$bundle" && zip -q "$archive.zip" "$bin" "${licenses[@]}")
             else
-              (cd dist && tar czf "sokel-gen_${VERSION}_${os}_${arch}.tar.gz" "$bin" && rm "$bin")
+              tar czf "$archive.tar.gz" -C "$bundle" "$bin" "${licenses[@]}"
             fi
           done
-          (cd dist && sha256sum * > checksums.txt)
-          ls -l dist
+          (cd "$dist" && sha256sum *.tar.gz *.zip > checksums.txt)
+          ls -l "$dist"
       # A pushed tag is not a Release: `gh release upload` would fail with "release not found" on a
       # repository that has never cut one — which is this repository's actual state. Create it first
       # when it is missing, then upload.
