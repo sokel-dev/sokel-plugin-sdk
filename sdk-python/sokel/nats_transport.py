@@ -21,6 +21,9 @@ import signal
 import socket
 import time
 from typing import Any, Dict, List, Optional, Tuple
+from urllib.error import HTTPError
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 import nats
 from nats.aio.msg import Msg
@@ -523,11 +526,25 @@ async def discover(endpoint: str, token: str, network: Optional[str] = None) -> 
     return {"url": target}
 
 
-def _http_get_json(url: str, token: str) -> Dict[str, Any]:
-    import urllib.request
+def _http_origin(url: str) -> Tuple[str, Optional[str], Optional[int]]:
+    parts = urlsplit(url)
+    port = parts.port
+    if port is None:
+        port = {"http": 80, "https": 443}.get(parts.scheme)
+    return parts.scheme, parts.hostname, port
 
-    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"})
-    with urllib.request.urlopen(req, timeout=8) as resp:  # noqa: S310
+
+class _DiscoveryRedirectHandler(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        # urllib copies Authorization when it follows redirects. Keep the token on the platform origin.
+        if _http_origin(req.full_url) != _http_origin(newurl):
+            raise HTTPError(req.full_url, code, "discovery redirect must stay on the same origin", headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _http_get_json(url: str, token: str) -> Dict[str, Any]:
+    req = Request(url, headers={"Authorization": f"Bearer {token}"})
+    with build_opener(_DiscoveryRedirectHandler()).open(req, timeout=8) as resp:  # noqa: S310
         return json.loads(resp.read().decode())
 
 

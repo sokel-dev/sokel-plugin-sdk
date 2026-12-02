@@ -1,5 +1,8 @@
-import pytest
+from io import BytesIO
 from types import SimpleNamespace
+from urllib.error import HTTPError
+
+import pytest
 
 from conftest import SIMPLE_CONTRACT
 from sokel import Plugin
@@ -13,6 +16,34 @@ ACCESS = {
     "user": "group", "pass": "test-pass", "ca": "test-ca",
     "inbox_prefix": "_INBOX_G.group", "subject": "sokel.plugin.demo.group", "min_protocol": 1,
 }
+
+
+@pytest.mark.parametrize(("target", "allowed"), [
+    ("https://PLATFORM.example.com:443/next", True),
+    ("https://platform.example.com/next", True),
+    ("https://different.example.com/next", False),
+    ("http://platform.example.com/next", False),
+    ("https://platform.example.com:8443/next", False),
+])
+def test_discovery_redirect_keeps_bearer_on_platform_origin(monkeypatch, target, allowed):
+    class DiscoveryOpener:
+        def __init__(self, redirect):
+            self.redirect = redirect
+
+        def open(self, request, timeout):
+            assert timeout == 8
+            forwarded = self.redirect.redirect_request(request, None, 302, "", {}, target)
+            assert allowed
+            assert forwarded.get_header("Authorization") == "Bearer synthetic-token"
+            return BytesIO(b'{"nats": {}}')
+
+    monkeypatch.setattr(nats_transport, "build_opener", DiscoveryOpener)
+    url = "https://platform.example.com/api/v1/connect-info"
+    if allowed:
+        assert nats_transport._http_get_json(url, "synthetic-token") == {"nats": {}}
+    else:
+        with pytest.raises(HTTPError, match="same origin"):
+            nats_transport._http_get_json(url, "synthetic-token")
 
 
 async def discovery(monkeypatch, network, body):
