@@ -33,8 +33,7 @@ npm 组织名与包名的作用域一致：包是 `@sokel-dev/plugin-sdk`，所�
 工作流为此做了两件事，改流水线时最容易丢掉：
 
 - `publish-npm` 那个 job 上的 `id-token: write`。没有它就没有可以出示的 OIDC token。
-- 发布前的 `npm install -g npm@latest`。可信发布要求 npm >= 11.5.1，而 Node 22 自带的 npm 更老；
-  不升级的话 npm 会退回去找 token 并报 401——看起来像凭证问题，其实是版本问题。
+- npm 发布任务使用 Node 24.23.0 随附的 npm 11.21.3，满足可信发布所需的 npm >= 11.5.1。
 
 provenance（发布来源可验证）是白送的：走 OIDC 发布时 npm 自动带上，不必加 `--provenance`。
 
