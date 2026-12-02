@@ -167,7 +167,16 @@ jobs:
         with: { name: npm-dist, path: dist }
       - name: Publish to npm
         # Trusted publishing authenticates over OIDC and attaches provenance to the verified tarball.
-        run: npm publish --ignore-scripts dist/*.tgz
+        # npm may parse a bare relative path such as dist/package.tgz as GitHub shorthand.
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          archives=("$PWD"/dist/*.tgz)
+          if (( ${#archives[@]} != 1 )) || [[ ! -f "${archives[0]}" ]]; then
+            echo '::error::Expected exactly one npm tarball in dist/'
+            exit 1
+          fi
+          npm publish --ignore-scripts "${archives[0]}"
 
   publish-pypi:
     needs: verify
