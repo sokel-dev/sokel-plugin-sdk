@@ -11,6 +11,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -86,17 +87,52 @@ func platformURL(endpoint string) (string, error) {
 }
 
 func postJSON(url, auth string, body any, out any) error {
-	b, _ := json.Marshal(body)
-	req, _ := http.NewRequest(http.MethodPost, url, bytes.NewReader(b))
+	b, err := json.Marshal(body)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(b))
+	if err != nil {
+		return err
+	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+auth)
 	return do(req, url, out)
 }
 
+var errPlatformRedirectOrigin = errors.New("platform redirects must stay on the same origin and omit URL credentials")
+
+func platformRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	from, to := via[0].URL, req.URL
+	if to.User != nil || from.Scheme != to.Scheme || strings.ToLower(from.Hostname()) != strings.ToLower(to.Hostname()) || httpOriginPort(from) != httpOriginPort(to) {
+		return errPlatformRedirectOrigin
+	}
+	return nil
+}
+
+func httpOriginPort(u *url.URL) string {
+	if port := u.Port(); port != "" {
+		if normalized := strings.TrimLeft(port, "0"); normalized != "" {
+			return normalized
+		}
+		return "0"
+	}
+	if u.Scheme == "https" {
+		return "443"
+	}
+	return "80"
+}
+
 func do(req *http.Request, url string, out any) error {
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := &http.Client{Timeout: 10 * time.Second, CheckRedirect: platformRedirect}
 	resp, err := client.Do(req)
 	if err != nil {
+		if errors.Is(err, errPlatformRedirectOrigin) {
+			err = errPlatformRedirectOrigin // The redirect error wraps the raw Location provided by the server.
+		}
 		return fmt.Errorf("calling %s: %w", url, err)
 	}
 	defer resp.Body.Close()
@@ -122,7 +158,10 @@ func discoverAccess(endpoint, token string) (access, error) {
 		return access{}, err
 	}
 	url := base + "/api/v1/connect-info"
-	req, _ := http.NewRequest(http.MethodGet, url, nil)
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return access{}, err
+	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	var info struct {
 		Nats     access `json:"nats"`

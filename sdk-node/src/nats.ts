@@ -468,6 +468,27 @@ export interface Access {
   file_direct_upload?: boolean;
 }
 
+const discoveryRedirectStatuses = new Set([301, 302, 303, 307, 308]);
+
+async function fetchDiscovery(initialURL: string, token: string): Promise<Response> {
+  let url = new URL(initialURL);
+  const origin = url.origin;
+  const protocol = url.protocol;
+  const headers = { Authorization: `Bearer ${token}` };
+  for (let redirects = 0; ; redirects++) {
+    const response = await fetch(url.href, { headers, redirect: "manual" });
+    const location = response.headers.get("location");
+    if (!discoveryRedirectStatuses.has(response.status) || location === null) return response;
+    await response.body?.cancel().catch(() => {});
+    if (redirects >= 20) throw new Error("discovery exceeded 20 redirects");
+    const next = new URL(location, url);
+    if (next.protocol !== protocol || next.origin !== origin || next.username || next.password) {
+      throw new Error("platform redirects must stay on the same origin and omit URL credentials");
+    }
+    url = next;
+  }
+}
+
 export async function discover(endpoint: string, token: string, network: BrokerNetwork = brokerNetwork()): Promise<Access> {
   const ep = (endpoint ?? "").trim();
   if (ep.startsWith("nats://") || ep.startsWith("tls://")) {
@@ -478,7 +499,7 @@ export async function discover(endpoint: string, token: string, network: BrokerN
     throw new Error(`invalid endpoint "${endpoint}": expected a platform URL (https://…) or nats://`);
   }
   const url = ep.replace(/\/+$/, "") + "/api/v1/connect-info";
-  const resp = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+  const resp = await fetchDiscovery(url, token);
   if (!resp.ok) throw new Error(`discovery failed at ${url}: HTTP ${resp.status}`);
   const info = (await resp.json()) as { transports?: Record<string, string>; nats?: Access };
   if (network === "internal") return { ...info.nats, url: internalBrokerURL(info.nats?.internal_url) };

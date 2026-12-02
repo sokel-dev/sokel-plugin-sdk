@@ -39,6 +39,58 @@ test("default and public discovery retain the existing broker", async () => {
   }
 });
 
+test("discovery follows same-origin path and explicit default-port redirects", async (t) => {
+  const paths = [
+    "https://platform.example.com/api/v1/connect-info",
+    "https://platform.example.com/canonical",
+    "https://platform.example.com/final",
+  ];
+  const locations = ["/canonical", "https://PLATFORM.example.com:443/final"];
+  let call = 0;
+  t.mock.method(globalThis, "fetch", async (...[url, init]: Parameters<typeof fetch>) => {
+    assert.equal(url, paths[call]);
+    assert.equal(init?.redirect, "manual");
+    assert.equal(new Headers(init?.headers).get("authorization"), "Bearer test-token");
+    const location = locations[call++];
+    return location === undefined
+      ? new Response(JSON.stringify({ nats: access }))
+      : new Response(null, { status: 307, headers: { location } });
+  });
+
+  assert.deepEqual(await discover("https://platform.example.com", "test-token", "public"), access);
+  assert.equal(call, paths.length);
+});
+
+test("discovery checks redirect scope before making another request", async (t) => {
+  let location: string;
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    calls++;
+    return new Response(null, { status: 302, headers: { location } });
+  });
+  for (location of [
+    "http://platform.example.com/",
+    "https://platform.example.com:444/",
+    "https://edge.platform.example.com/",
+    "https://fixture@platform.example.com/",
+    "blob:https://platform.example.com/fixture",
+  ]) {
+    calls = 0;
+    await assert.rejects(discover("https://platform.example.com", "", "public"), /same origin/);
+    assert.equal(calls, 1);
+  }
+});
+
+test("discovery limits same-origin redirect loops", async (t) => {
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    calls++;
+    return new Response(null, { status: 302, headers: { location: "/canonical" } });
+  });
+  await assert.rejects(discover("https://platform.example.com", "", "public"), /20 redirects/);
+  assert.equal(calls, 21);
+});
+
 test("invalid broker network is rejected before discovery", async () => {
   for (const network of ["auto", "INTERNAL", "internal,public"]) {
     await assert.rejects(discovery(network, { nats: access }), /SOKEL_BROKER_NETWORK.*public.*internal/);
