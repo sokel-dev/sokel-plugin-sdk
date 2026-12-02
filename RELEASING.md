@@ -54,9 +54,8 @@ The trusted publisher lives on the package's Settings page:
 Two things the workflow does on account of this, both easy to lose in a refactor:
 
 - `id-token: write` on the `publish-npm` job. Without it there is no OIDC token to present.
-- `npm install -g npm@latest` before publishing. Trusted publishing needs npm >= 11.5.1 and the npm
-  bundled with Node 22 is older; without the upgrade npm falls back to looking for a token and fails
-  with a 401, which reads like a credentials problem rather than a version one.
+- The publish job uses Node 24.23.0, which bundles npm 11.21.3. When updating the pinned Node version,
+  verify that its bundled npm meets the trusted publishing minimum of 11.5.1.
 
 Provenance comes along for free — npm attaches it when publishing over OIDC, so no `--provenance` flag
 is needed.
