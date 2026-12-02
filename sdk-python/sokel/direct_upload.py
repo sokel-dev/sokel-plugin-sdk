@@ -8,8 +8,11 @@ from __future__ import annotations
 import http.client
 import io
 import os
+import re
 import secrets
 import stat
+from datetime import datetime, timezone
+from time import monotonic
 from typing import Any, Dict, Iterable
 from urllib.parse import urlsplit
 
@@ -24,12 +27,44 @@ def remaining_size(src: Any) -> int:
         return 0
 
 
+def _grant_deadline(value: Any) -> float:
+    if not isinstance(value, str):
+        raise ValueError("invalid direct upload grant expiry")
+    match = re.fullmatch(
+        r"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})"
+        r"(?:\.([0-9]{1,9}))?(Z|[+-][0-9]{2}:[0-9]{2})",
+        value,
+    )
+    if match is None:
+        raise ValueError("invalid direct upload grant expiry")
+    date, fraction, offset = match.groups()
+    # Go emits up to nine fractional digits. Python 3.9 accepts six or three in fromisoformat.
+    fraction = (fraction or "").ljust(6, "0")[:6]
+    offset = "+00:00" if offset == "Z" else offset
+    try:
+        expires_at = datetime.fromisoformat(f"{date}.{fraction}{offset}")
+    except ValueError:
+        raise ValueError("invalid direct upload grant expiry") from None
+    lifetime = (expires_at - datetime.now(timezone.utc)).total_seconds()
+    if lifetime <= 0:
+        raise ValueError("expired direct upload grant")
+    return monotonic() + lifetime
+
+
 def send_direct_upload(grant: Dict[str, Any], src: Any, size: int) -> None:
     url = urlsplit(grant["url"])
     method = grant.get("method")
     if (not grant.get("uploadId") or method not in ("PUT", "POST") or url.scheme not in ("http", "https")
             or not url.hostname or url.username is not None):
         raise ValueError("invalid direct upload grant")
+    deadline = _grant_deadline(grant.get("expiresAt"))
+
+    def remaining_timeout() -> float:
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            raise TimeoutError("direct upload grant expired")
+        return min(remaining, 30.0)
+
     headers = dict(grant.get("headers") or {})
     prefix, suffix = b"", b""
     if method == "POST":
@@ -47,8 +82,17 @@ def send_direct_upload(grant: Dict[str, Any], src: Any, size: int) -> None:
         headers["Content-Type"] = f"multipart/form-data; boundary={boundary}"
     headers["Content-Length"] = str(size + len(prefix) + len(suffix))
 
+    connection = http.client.HTTPSConnection if url.scheme == "https" else http.client.HTTPConnection
+    conn = connection(url.hostname, url.port, timeout=remaining_timeout())
+
+    def refresh_timeout() -> None:
+        timeout = remaining_timeout()
+        if conn.sock is not None:
+            conn.sock.settimeout(timeout)
+
     def body() -> Iterable[bytes]:
         if prefix:
+            refresh_timeout()
             yield prefix
         left = size
         while left:
@@ -56,18 +100,20 @@ def send_direct_upload(grant: Dict[str, Any], src: Any, size: int) -> None:
             if not chunk:
                 raise OSError("file ended before its declared size")
             left -= len(chunk)
+            refresh_timeout()
             yield chunk
         if suffix:
+            refresh_timeout()
             yield suffix
 
-    connection = http.client.HTTPSConnection if url.scheme == "https" else http.client.HTTPConnection
-    conn = connection(url.hostname, url.port, timeout=30)
     target = url.path or "/"
     if url.query:
         target += "?" + url.query
     try:
         conn.request(method, target, body=body(), headers=headers)
+        refresh_timeout()
         response = conn.getresponse()
+        remaining_timeout()
         if not 200 <= response.status < 300:
             raise RuntimeError(f"direct upload rejected by storage: HTTP {response.status}")
     finally:

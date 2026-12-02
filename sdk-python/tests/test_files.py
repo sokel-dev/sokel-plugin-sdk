@@ -2,9 +2,15 @@
 channel (§6 of the protocol)."""
 
 import base64
+import io
 import json
 import types
+from datetime import datetime, timezone
+from unittest.mock import Mock
 
+import pytest
+
+from sokel import direct_upload
 from sokel.nats_transport import FILE_CHUNK, NatsFiles
 from sokel.runtime import File
 
@@ -40,6 +46,80 @@ async def test_direct_file_upload_uses_metadata_only_broker_frames(monkeypatch):
     assert stored == [b"report"]
     assert [frame["action"] for _, frame in nc.sent] == ["prepare", "complete"]
     assert all(subject == "sokel.file.put" and frame["ticket"] == "ticket" and "data" not in frame for subject, frame in nc.sent)
+
+
+@pytest.mark.parametrize("expiry", [None, "invalid", "2026-11-30T12:00:00", "2000-01-01T00:00:00Z"])
+async def test_invalid_direct_upload_expiry_prevents_sending_and_finalizing(monkeypatch, expiry):
+    conn = Mock()
+    conn.return_value.getresponse.return_value.status = 200
+    monkeypatch.setattr(direct_upload.http.client, "HTTPSConnection", conn)
+    nc = FakeNC(lambda _, frame: (
+        {"direct": True, "uploadId": "f_test", "url": "https://bucket.example/object",
+         "method": "PUT", "expiresAt": expiry}
+        if frame["action"] == "prepare" else {"file": {"id": "f_test"}}
+    ))
+
+    with pytest.raises(ValueError, match="direct upload grant"):
+        await NatsFiles(nc, "fixture", direct_upload=True).store("report.txt", "text/plain", b"report")
+
+    conn.assert_not_called()
+    assert [frame["action"] for _, frame in nc.sent] == ["prepare"]
+
+
+def test_direct_upload_caps_socket_timeout_to_remaining_grant_lifetime(monkeypatch):
+    class FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 11, 30, 12, tzinfo=tz)
+
+    monkeypatch.setattr(direct_upload, "datetime", FixedDatetime, raising=False)
+    monkeypatch.setattr(direct_upload, "monotonic", lambda: 100.0, raising=False)
+    conn = Mock()
+    conn.return_value.request.side_effect = lambda *args, body, **kwargs: list(body)
+    conn.return_value.getresponse.return_value.status = 200
+    monkeypatch.setattr(direct_upload.http.client, "HTTPSConnection", conn)
+    grant = {
+        "uploadId": "f_test", "url": "https://bucket.example/object", "method": "PUT",
+        "expiresAt": "2026-11-30T20:00:02.123456789+08:00",
+    }
+
+    direct_upload.send_direct_upload(grant, io.BytesIO(b"report"), 6)
+
+    assert conn.call_args.kwargs["timeout"] == pytest.approx(2.123456)
+    conn.return_value.sock.settimeout.assert_called_with(pytest.approx(2.123456))
+
+
+def test_direct_upload_stops_before_sending_a_chunk_after_expiry(monkeypatch):
+    class FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 11, 30, 12, tzinfo=tz)
+
+    now = 100.0
+
+    class SlowReader(io.BytesIO):
+        def read(self, size):
+            nonlocal now
+            now += 2
+            return super().read(size)
+
+    sent = []
+    conn = Mock()
+    conn.return_value.request.side_effect = lambda *args, body, **kwargs: sent.extend(body)
+    monkeypatch.setattr(direct_upload, "datetime", FixedDatetime)
+    monkeypatch.setattr(direct_upload, "monotonic", lambda: now)
+    monkeypatch.setattr(direct_upload.http.client, "HTTPSConnection", conn)
+    grant = {
+        "uploadId": "f_test", "url": "https://bucket.example/object", "method": "PUT",
+        "expiresAt": "2026-11-30T12:00:01Z",
+    }
+
+    with pytest.raises(TimeoutError, match="direct upload grant expired"):
+        direct_upload.send_direct_upload(grant, SlowReader(b"report"), 6)
+
+    assert sent == []
+    conn.return_value.getresponse.assert_not_called()
+    conn.return_value.close.assert_called_once()
 
 
 async def test_fetch_walks_chunks_until_last():
