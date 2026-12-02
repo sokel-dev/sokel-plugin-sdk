@@ -44,26 +44,38 @@ jobs:
 
       - name: Resolve the version
         id: v
+        env:
+          REHEARSAL_VERSION: ${{ inputs.version }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            v="${{ inputs.version }}"
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            v="$REHEARSAL_VERSION"
           else
             v="${GITHUB_REF_NAME#v}"
           fi
-          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+          number='(0|[1-9][0-9]*)'
+          prerelease_id="($number|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
+          build_id='[0-9A-Za-z-]+'
+          if ! [[ "$v" =~ ^$number\.$number\.$number(-$prerelease_id(\.$prerelease_id)*)?(\+$build_id(\.$build_id)*)?$ ]]; then
+            echo "::error::Release version must be a valid SemVer (for example, 0.9.0)"
+            exit 1
+          fi
+
+          printf 'version=%s\n' "$v" >> "$GITHUB_OUTPUT"
           echo "releasing $v"
 
       # The version is written in three places (the tag, package.json, pyproject.toml). A mismatch
       # stops the run: once a package ships under a version that disagrees with its tag, there is no
       # way left to trace that package back to a commit.
       - name: Versions agree
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
         run: |
-          v="${{ steps.v.outputs.version }}"
           npm_v=$(node -p "require('./sdk-node/package.json').version")
           py_v=$(grep -m1 '^version = ' sdk-python/pyproject.toml | cut -d'"' -f2)
           fail=0
-          [ "$npm_v" = "$v" ] || { echo "::error::sdk-node/package.json says $npm_v, the tag says $v"; fail=1; }
-          [ "$py_v" = "$v" ]  || { echo "::error::sdk-python/pyproject.toml says $py_v, the tag says $v"; fail=1; }
+          [ "$npm_v" = "$VERSION" ] || { echo "::error::sdk-node/package.json says $npm_v, expected $VERSION"; fail=1; }
+          [ "$py_v" = "$VERSION" ]  || { echo "::error::sdk-python/pyproject.toml says $py_v, expected $VERSION"; fail=1; }
           # Those three places are the only ones allowed. A fourth copy hard-coded inside the package
           # would let the distribution metadata and sokel.__version__ disagree — which is exactly how
           # 0.2.0 shipped carrying __version__ = "0.1.0".
