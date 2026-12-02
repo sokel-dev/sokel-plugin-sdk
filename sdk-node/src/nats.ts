@@ -97,28 +97,21 @@ export class NatsFiles implements FileRuntime {
     let uploadId = "";
     let seq = 0;
     let pending = Buffer.alloc(0);
-    let done = false;
-    const it = src[Symbol.asyncIterator]();
     // Fill a whole chunk before sending: the source decides its own slice size (a fs stream gives
     // 64KB by default), and forwarding those as-is would multiply the round trips more than tenfold.
-    while (!done) {
-      while (pending.length < FILE_CHUNK) {
-        const r = await it.next();
-        if (r.done) { done = true; break; }
-        pending = Buffer.concat([pending, Buffer.from(r.value)]);
+    for await (const part of src) {
+      pending = Buffer.concat([pending, part]);
+      while (pending.length >= FILE_CHUNK) {
+        const chunk = pending.subarray(0, FILE_CHUNK);
+        pending = pending.subarray(FILE_CHUNK);
+        const reply = await this.putChunk(name, mime, uploadId, seq, false, chunk);
+        if (reply.uploadId) uploadId = reply.uploadId;
+        seq++;
       }
-      const chunk = pending.subarray(0, FILE_CHUNK);
-      pending = pending.subarray(chunk.length);
-      const last = done && pending.length === 0;
-      const f = await this.putChunk(name, mime, uploadId, seq, last, chunk);
-      if (f.uploadId) uploadId = f.uploadId;
-      if (last) {
-        if (!f.file) throw new Error("the platform returned no file reference");
-        return f.file;
-      }
-      seq += 1;
     }
-    throw new Error("the upload never got a final-chunk reply (should not happen)");
+    const { file } = await this.putChunk(name, mime, uploadId, seq, true, pending);
+    if (!file) throw new Error("the platform returned no file reference");
+    return file;
   }
 
   private async uploadMetadata<T>(frame: Record<string, unknown>): Promise<T> {

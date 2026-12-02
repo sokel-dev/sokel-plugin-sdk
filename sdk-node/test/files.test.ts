@@ -109,6 +109,26 @@ test("streaming while reading: small upstream pieces accumulate into whole chunk
   assert.equal(f.id, "f_s");
 });
 
+test("a failed chunk upload closes its source iterator", async () => {
+  const failure = new Error("upload request failed");
+  const nc = new FakeNC(() => { throw failure; });
+  let closed = false;
+  async function* src() {
+    try {
+      yield new Uint8Array(1024 * 1024);
+      assert.fail("the source was read again after upload failed");
+    } finally {
+      closed = true;
+    }
+  }
+  await assert.rejects(
+    new NatsFiles(nc as never, "t").storeStream("report.bin", "application/octet-stream", src()),
+    (err) => err === failure,
+  );
+  assert.equal(nc.sent.length, 1);
+  assert.equal(closed, true);
+});
+
 test("file transfers made while handling a call carry that call's ticket", async () => {
   const nc = new FakeNC((s) => (s === "sokel.file.get" ? { data: "", last: true } : { upload_id: "fu_1", file: { id: "f_1", name: "a" } }));
   const base = new NatsFiles(nc as never, "skp_t");
