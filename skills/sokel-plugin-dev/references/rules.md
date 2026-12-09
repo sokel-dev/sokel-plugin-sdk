@@ -144,6 +144,9 @@ several consumers, or multiple environments.
 
 1. Confirm the official upstream contract for the target version. Record the operations, credential
    scopes, host type, and the observable user journeys the release must pass.
+   Exercise credential input in the platform form and API. Check which fields are required together,
+   whether a masked control preserves line breaks, and whether the accepted representation
+   authenticates. For short-lived credentials, test concurrent refresh and scope isolation.
 2. Declare input and output contracts before handlers. Include nested labels, types, required
    conditions and purpose, with element fields for object arrays. Describe the key source and value
    shape for dynamic maps. Check the generated contract against the running replica, and inspect
