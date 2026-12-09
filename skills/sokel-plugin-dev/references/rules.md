@@ -180,6 +180,11 @@ several consumers, or multiple environments.
 - Test each supported self-hosted provider version. For a legacy GitLab delivery without an ID,
   hash the event type and raw request body after authenticating. Treat the result as the identity
   of a byte-for-byte replay. Test the same payload, a different event, and precedence for a native ID.
+- For a webhook that must survive a platform restart, call `EnableDurableWebhookEvent` after
+  declaring the event. Use its declared typed payload and a stable delivery ID. On a platform that
+  advertises `persist_events`, assert that the event is stored before HTTP success. Replay the
+  delivery, restart dispatch, and verify one run with the right credential. Test the legacy
+  platform's direct event path and the retryable response when the outbox is unavailable.
 - After changing a catalog plugin contract, read back the catalog, the workspace installation and
   the operations available in the workflow editor. A catalog entry can still own the installed
   contract while a newer replica is online. Before the catalog update, register the candidate

@@ -21,6 +21,7 @@ package sokel
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"log"
 
 	"github.com/sokel-dev/sokel-plugin-sdk/plugin"
@@ -29,12 +30,13 @@ import (
 // WebhookRequest is one inbound webhook (the platform has stripped Authorization, Cookie and other
 // platform-side headers).
 type WebhookRequest struct {
-	Method  string            `json:"method"`
-	Path    string            `json:"path"` // whatever follows /hooks/{token}, usually empty
-	Query   string            `json:"query"`
-	Headers map[string]string `json:"headers"`
-	Body    []byte            `json:"-"`
-	BodyB64 string            `json:"body_b64"`
+	Method        string            `json:"method"`
+	Path          string            `json:"path"` // whatever follows /hooks/{token}, usually empty
+	Query         string            `json:"query"`
+	Headers       map[string]string `json:"headers"`
+	Body          []byte            `json:"-"`
+	BodyB64       string            `json:"body_b64"`
+	PersistEvents bool              `json:"persist_events,omitempty"`
 }
 
 // Header looks a header up case-insensitively (HTTP semantics: X-Gitlab-Token and x-gitlab-token
@@ -93,6 +95,29 @@ func RegisterWebhook(p *Plugin, fn func(WebhookCtx, *WebhookRequest) WebhookResp
 	p.webhookFn = fn
 }
 
+// EnableDurableWebhookEvent selects one declared event for the platform's durable webhook reply.
+// Call it after declaring events and before starting the plugin. A handler still emits it with
+// Trigger and must supply a stable event ID plus a JSON object up to 8 KiB. The platform must
+// advertise persistence in the incoming frame. Other events keep their existing transport.
+func (p *Plugin) EnableDurableWebhookEvent(event string) error {
+	if p.webhookDurableEvent != "" && p.webhookDurableEvent != event {
+		return fmt.Errorf("webhooks already declare a durable event %q", p.webhookDurableEvent)
+	}
+	for _, declared := range p.events {
+		if declared.ID != "" && declared.ID == event {
+			p.webhookDurableEvent = event
+			return nil
+		}
+	}
+	return fmt.Errorf("undeclared webhook event %q", event)
+}
+
+type durableWebhookEvent struct {
+	Event   string          `json:"event"`
+	ID      string          `json:"event_id"`
+	Payload json.RawMessage `json:"payload"`
+}
+
 // handleWebhookFrame handles one __webhook__ frame; the transport intercepts before dispatch and
 // calls it. sctx comes from the transport with the full SourceCtx (Trigger, Upload, UpdateCredential).
 // The reply carries how many events this call triggered: that is how the platform's webhook log panel
@@ -111,15 +136,22 @@ func (p *Plugin) handleWebhookFrame(sctx sourceCtx, input json.RawMessage) []byt
 	}
 	req.Body, _ = base64.StdEncoding.DecodeString(req.BodyB64)
 	counted := &countingSourceCtx{SourceCtx: sctx}
+	if req.PersistEvents {
+		counted.durableName = p.webhookDurableEvent
+	}
 	resp := p.webhookFn(counted, &req)
 	if resp.Status == 0 {
 		resp.Status = 200
 	}
-	out, _ := json.Marshal(map[string]any{
+	reply := map[string]any{
 		"status": resp.Status, "headers": resp.Headers,
 		"body_b64": base64.StdEncoding.EncodeToString(resp.Body),
 		"events":   counted.n,
-	})
+	}
+	if resp.Status >= 200 && resp.Status < 300 && counted.durable != nil {
+		reply["durable_event"] = counted.durable
+	}
+	out, _ := json.Marshal(reply)
 	log.Printf("[sokel] ✓ webhook handled (status=%d events=%d)", resp.Status, counted.n)
 	return out
 }
@@ -127,10 +159,26 @@ func (p *Plugin) handleWebhookFrame(sctx sourceCtx, input json.RawMessage) []byt
 // countingSourceCtx counts successful Triggers (the events field of the webhook log).
 type countingSourceCtx struct {
 	plugin.SourceCtx
-	n int
+	n           int
+	durableName string
+	durable     *durableWebhookEvent
 }
 
 func (c *countingSourceCtx) Trigger(event, eventID string, payload any) error {
+	if c.durableName != "" && event == c.durableName {
+		if c.durable != nil || len(eventID) == 0 || len(eventID) > 256 {
+			return fmt.Errorf("a webhook can queue one durable event with an ID up to 256 bytes")
+		}
+		body, err := json.Marshal(eventPayload(payload))
+		if err != nil {
+			return fmt.Errorf("serialising webhook event %q: %w", event, err)
+		}
+		if len(body) > 8<<10 || body[0] != '{' {
+			return fmt.Errorf("durable webhook event %q must be a JSON object up to 8 KiB", event)
+		}
+		c.durable = &durableWebhookEvent{Event: event, ID: eventID, Payload: body}
+		return nil
+	}
 	err := c.SourceCtx.Trigger(event, eventID, payload)
 	if err == nil {
 		c.n++

@@ -95,7 +95,8 @@ type Plugin struct {
 	// exists is in operations; how far it goes is here.
 	capabilities map[string]bool
 	// webhookFn handles platform-relayed webhooks (see webhook.go). nil means unsupported.
-	webhookFn func(WebhookCtx, *WebhookRequest) WebhookResponse
+	webhookFn           func(WebhookCtx, *WebhookRequest) WebhookResponse
+	webhookDurableEvent string
 	// managed means this replica's token came from deployment-level enrollment (sokel.enroll), i.e. it
 	// ships with the deployment. Reported at registration so the replica list can show its origin.
 	managed bool
