@@ -177,6 +177,13 @@ several consumers, or multiple environments.
   the response status and emitted event count, and check the firing when a workflow subscribes.
   Correlate provider and Sokel logs using a string delivery ID when available. Test numeric lookup
   IDs outside the client JSON number type's safe integer range.
+- Test each supported self-hosted provider version. For a legacy GitLab delivery without an ID,
+  hash the event type and raw request body after authenticating. Treat the result as the identity
+  of a byte-for-byte replay. Test the same payload, a different event, and precedence for a native ID.
+- After changing a catalog plugin contract, read back the catalog, the workspace installation and
+  the operations available in the workflow editor. A catalog entry can still own the installed
+  contract while a newer replica is online. Before the catalog update, register the candidate
+  as a separate custom plugin in a test workspace with dedicated credentials and workflows.
 - Test upstream API access and registry image pulls from the target environment. For mirrored
   images, verify the config and layer digests, pin the deployed digest, and confirm both the ready
   container and the online Sokel replica version.
