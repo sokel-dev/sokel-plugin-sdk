@@ -112,8 +112,9 @@ call to one service's events API:
 
 Each of those routes a trigger onto the wrong object or burns a downstream run.
 
-**Fixtures must be payloads captured from the real service.** A fixture you wrote yourself grows to
-match your understanding of the API — which is precisely why it will always be green.
+Prefer sanitized captures from a real service for wire fixtures. Official examples can fill gaps
+with the source recorded. Construct repeatable transport faults and race cases separately from
+live acceptance.
 
 **Assert on the bytes actually sent.** Record them with a fake upstream, especially once an official
 SDK builds the request: your structs are then no longer the authority.
@@ -135,6 +136,57 @@ whether the payload is flattened correctly".
 
 **When a plugin drives an external CLI, check the flags against `--help` on the real version**, not
 against its documentation, and pin them in a test so the next version tells you.
+
+## Complex plugins
+
+Apply the checks relevant to the integration when it handles writes, events, asynchronous work,
+several consumers, or multiple environments.
+
+1. Confirm the official upstream contract for the target version. Record the operations, credential
+   scopes, host type, and the observable user journeys the release must pass.
+   Exercise credential input in the platform form and API. Check which fields are required together,
+   whether a masked control preserves line breaks, and whether the accepted representation
+   authenticates. For short-lived credentials, test concurrent refresh and scope isolation.
+2. Declare input and output contracts before handlers. Include nested labels, types, required
+   conditions and purpose, with element fields for object arrays. Describe the key source and value
+   shape for dynamic maps. Check the generated contract against the running replica, and inspect
+   any affected saved canvas fields in the editor.
+3. Test reads, writes and events through their normal dispatch paths. For writes, classify
+   upstream rejection, conflict and unknown outcome. Test concurrent calls, stale preconditions and
+   the readback before retrying an uncertain write. For events, cover duplicate delivery, reordered
+   payloads, cursor persistence and recovery after restart. Bound call duration, pagination and
+   concurrency where the integration can accumulate work.
+4. Verify SDK generation, the wire protocol, and Sokel registration and dispatch. Record live
+   upstream evidence separately from fixture results. If a full check fails outside the change,
+   compare the same test and dependencies on a clean baseline.
+5. Confirm the published catalog and each target environment with the
+   [publication checks](publish.md#after-the-merge). Read the content a user actually sees, plus
+   the deployed version, serving replica, and representative operation result. Keep a rollback
+   reference for rolling container updates.
+
+### Live acceptance
+
+- Record the minimum permission and result for each upstream operation. Authentication, private
+  reads, writes, and webhook administration can require different scopes. Keep running the checks
+  that the test credential permits when another operation is rejected.
+- Use a disposable destination and identify objects created by the current run. Read back each
+  write by its upstream ID, then verify that temporary branches and hooks are gone and test
+  records are closed. If a list is stale, check the resource directly and use a bounded poll.
+- Record signature checks and real provider delivery separately. Verify rejection of unsigned
+  requests. In Sokel's webhook log, match the event and object ID to the upstream action, check
+  the response status and emitted event count, and check the firing when a workflow subscribes.
+  Correlate provider and Sokel logs using a string delivery ID when available. Test numeric lookup
+  IDs outside the client JSON number type's safe integer range.
+- Test each supported self-hosted provider version. For a legacy GitLab delivery without an ID,
+  hash the event type and raw request body after authenticating. Treat the result as the identity
+  of a byte-for-byte replay. Test the same payload, a different event, and precedence for a native ID.
+- After changing a catalog plugin contract, read back the catalog, the workspace installation and
+  the operations available in the workflow editor. A catalog entry can still own the installed
+  contract while a newer replica is online. Before the catalog update, register the candidate
+  as a separate custom plugin in a test workspace with dedicated credentials and workflows.
+- Test upstream API access and registry image pulls from the target environment. For mirrored
+  images, verify the config and layer digests, pin the deployed digest, and confirm both the ready
+  container and the online Sokel replica version.
 
 ## Ways a test is green while the thing is broken
 

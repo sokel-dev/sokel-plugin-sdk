@@ -3,7 +3,7 @@
 A plugin that runs for you is installed by importing its manifest (see `platform.md`). A plugin
 other people should find and install from their platform's marketplace needs an **entry in the
 catalog**: [github.com/sokel-dev/sokel-registry](https://github.com/sokel-dev/sokel-registry),
-published at <https://sokel-dev.github.io/sokel-registry>. Platforms read that site as a refresh
+published at <https://plugins.sokel.dev>. Platforms read that site as a refresh
 source and ship a snapshot of it; an entry there is what turns "a repository somewhere" into a card
 in the marketplace with an install button.
 
@@ -32,50 +32,15 @@ admission as `sokel-gen check`, plus a version gate); a code owner reviews what 
 
 ## Chinese and English
 
-Sokel platforms and the catalog page run in Chinese and English, and they treat a manifest's
-display text as **Chinese source text**: a Chinese interface shows it as written, an English one
-looks each string up in `locales/en.json` and falls back to the source when the entry is missing.
-So an entry needs both languages, split this way:
+The [catalog contribution guide](https://github.com/sokel-dev/sokel-registry/blob/main/CONTRIBUTING.md)
+uses English source strings with Simplified Chinese in `locales/zh-CN.json` for new entries.
+Existing Chinese-source entries keep their `locales/en.json` translations. Match the exact source
+strings for labels, descriptions, placeholders and help. Preserve source strings when reusing an
+existing generated contract, and localize those fields into the other language.
 
-- **The manifest is written in Chinese.** Every `label`, `desc`, `help` and `placeholder`: the
-  plugin's own (`plugin.label` / `plugin.desc` are the catalog card), the credential form's, every
-  operation's, field's, option's and event's. A manifest written in English is shown in English to
-  Chinese users too, and the English table then has nothing to key on.
-- **`locales/en.json` translates all of them**: one flat table, the Chinese string verbatim as the
-  key, the English text as the value. A missing entry is not an error — it shows Chinese in an
-  English interface, which is exactly what reviewers will ask you to fix. Strings that already read
-  the same in both languages (product names such as `Hacker News`, `RFC3339`) can stay out.
-  `sokel-gen check` reports the opposite mistake: a key whose source string is no longer in the
-  manifest.
-- **`README.md` is one file, not translated.** It is shown as is in both interfaces. Write it in
-  Chinese, or bilingual (Chinese first, then an English section) if your users read English.
-- **Describe the plugin in the pull request in either language**; reviewers read both.
-
-To list the strings that still have no English entry (pyyaml; for a Go `schema/` plugin, run
-`sokel-gen export yaml . > manifest.yml` first):
-
-```python
-# untranslated.py manifest.yml locales/en.json
-import json, sys, yaml
-manifest = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))
-try:
-    en = json.load(open(sys.argv[2], encoding="utf-8"))
-except FileNotFoundError:
-    en = {}
-want = set()
-def walk(v):
-    if isinstance(v, dict):
-        for k, x in v.items():
-            if k in ("label", "desc", "help", "placeholder") and isinstance(x, str) and x.strip():
-                want.add(x)
-            walk(x)
-    elif isinstance(v, list):
-        for x in v:
-            walk(x)
-walk(manifest)
-for s in sorted(s for s in want if s not in en):
-    print(s)
-```
+Set `plugin.doc` to a Markdown file inside the entry, such as `README.md`, for a translated usage
+guide. Use the complete Markdown, including line breaks, as the locale key and the full translated
+guide as the value. Verify both languages in the rendered detail view.
 
 ## Submitting
 
@@ -85,13 +50,14 @@ for s in sorted(s for s in want if s not in en):
 2. **First plugin of a new org:** in the same pull request add `/plugins/<org>/ @your-handle` to
    `.github/CODEOWNERS`. From then on, changes under your org need your approval, and nobody else's
    pull request can change it.
-3. Check locally — this is exactly what CI runs:
+3. Check the entry and site locally. Use a clean checkout of the catalog target branch as the base.
    ```bash
+   go run ./cmd/build-index -base ../sokel-registry-main .
    go run ./cmd/build-index -site _site .
    ```
-4. Open the pull request and fill in the template: source repository, how it runs and where it is
-   published, which credentials it asks for and where they go, the icon. Run `untranslated.py`
-   (above) before you do: an English interface showing Chinese is the most common review comment.
+4. Open the pull request with the repository template. Include the source revision, the verified
+   artifact, credential use, icon and test evidence. API and CLI submissions need the complete
+   Markdown body. Read back the saved description.
 
 What reviewers look at, beyond CI: the org really is yours and the name does not impersonate
 another product or publisher; the credentials it asks for are what it needs and the docs say where
@@ -100,10 +66,9 @@ how to get it running.
 
 ## A new version
 
-Change the entry and **raise `plugin.version`**. New or changed text needs its English entry in
-`locales/en.json` in the same pull request. CI compares the entry with `main` and refuses a
-change that keeps or lowers the version (a changed `deployment.targets[].ref` or a comment alone
-does not count as a change). Point the image at the new version. Your org's code owner approves it.
+Raise `plugin.version` when changing the entry, and update the affected locale and usage guide
+in the same pull request. CI compares the entry with the target branch. Point the deployment at
+the new artifact's digest. A site-only category fix goes through the catalog PR and site tests.
 
 This is worth automating: tag the plugin repository, let CI build and push the image, rewrite the
 entry (contract from `sokel-gen export yaml`, new version, image pinned by the digest the build
@@ -118,6 +83,15 @@ as a refresh source see the entry at their next refresh (every 12 hours, or "syn
 settings); it shows in the marketplace with a "remote source" mark until the platform's built-in
 snapshot, which follows platform releases, carries it. Installing fetches the manifest from the
 catalog and derives the contract the same way as a local import.
+
+Read the public index and entry after deployment. Verify the version, artifact digest, contract,
+icon, and both usage languages. Find the plugin through the website's intended category and search
+filters. If a site category rule changed, exercise it with the published index.
+
+For each requested environment, verify the selected image and configuration, installation scope,
+serving replica, actual contract and representative operation. The platform owns the release of
+`base-plugins` members. Follow its built-in plugin guide for deploy order, snapshot pinning, shared
+pool readback and rollback.
 
 ## A problem with a published version
 
