@@ -86,6 +86,61 @@ func TestSourceTriggerWireShape(t *testing.T) {
 	}
 }
 
+func TestWebhookDurableEventNegotiation(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		request  string
+		wantNATS int
+	}{
+		{"legacy platform", `{}`, 2},
+		{"persistent platform", `{"persist_events":true}`, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := New(Config{Token: "skp_x"})
+			DeclareEvent[msgEvent](p, Event{ID: "message"})
+			DeclareEvent[msgEvent](p, Event{ID: "message_detail"})
+			RegisterWebhook(p, func(ctx WebhookCtx, _ *WebhookRequest) WebhookResponse {
+				if err := ctx.Trigger("message", "delivery-7", msgEvent{ChatID: 7}); err != nil {
+					return Text(503, err.Error())
+				}
+				if err := ctx.Trigger("message_detail", "detail-7", msgEvent{ChatID: 7}); err != nil {
+					return Text(503, err.Error())
+				}
+				return OK()
+			})
+			if err := p.EnableDurableWebhookEvent("message"); err != nil {
+				t.Fatal(err)
+			}
+			published := 0
+			source := sourceCtx{valid: map[string]bool{"message": true, "message_detail": true},
+				publish: func(string, []byte) error { published++; return nil }}
+			var reply struct {
+				Status  int `json:"status"`
+				Durable *struct {
+					Event   string         `json:"event"`
+					ID      string         `json:"event_id"`
+					Payload map[string]any `json:"payload"`
+				} `json:"durable_event"`
+			}
+			if err := json.Unmarshal(p.handleWebhookFrame(source, json.RawMessage(tc.request)), &reply); err != nil {
+				t.Fatal(err)
+			}
+			if reply.Status != 200 || published != tc.wantNATS {
+				t.Fatalf("status=%d, independently published events=%d, want status 200 and %d publications", reply.Status, published, tc.wantNATS)
+			}
+			if tc.wantNATS == 2 {
+				if reply.Durable != nil {
+					t.Fatal("legacy platform would lose a durable-only reply")
+				}
+				return
+			}
+			if reply.Durable == nil || reply.Durable.ID != "delivery-7" || reply.Durable.Event != "message" || reply.Durable.Payload["chat_id"] != float64(7) {
+				t.Fatalf("wrong durable event: %+v", reply.Durable)
+			}
+		})
+	}
+}
+
 // SourceCtx.Credential exposes the credential bound to this source instance — a bot_token, say — which
 // event sources need; since v1.3 each instance binds exactly one.
 func TestSourceCtxCredential(t *testing.T) {

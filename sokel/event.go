@@ -395,17 +395,18 @@ func (c sourceCtx) Trigger(event, eventID string, payload any) error {
 	// The payload struct becomes a map keyed by sokel tag names, matching the declared Fields so
 	// downstream references work. A plain json.Marshal would use Go field names or json tags, which do
 	// not match the contract names — hence structToVars, the same path Emitter.Vars takes.
-	var out any = payload
-	if payload != nil {
-		if m := structToVars(payload); m != nil {
-			out = m
-		}
-	}
-	data, err := json.Marshal(triggerMsg{Token: c.token, Event: event, EventID: eventID, CredentialID: c.credID, Payload: out})
+	data, err := json.Marshal(triggerMsg{Token: c.token, Event: event, EventID: eventID, CredentialID: c.credID, Payload: eventPayload(payload)})
 	if err != nil {
 		return fmt.Errorf("serialising event %q: %w", event, err)
 	}
 	return c.publish(triggerSubject, data)
+}
+
+func eventPayload(payload any) any {
+	if object := structToVars(payload); object != nil {
+		return object
+	}
+	return payload
 }
 
 // Compile-time confirmation that sokel is the NATS implementation of the event-side interfaces.
