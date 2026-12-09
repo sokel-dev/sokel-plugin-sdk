@@ -175,6 +175,8 @@ several consumers, or multiple environments.
 - Record signature checks and real provider delivery separately. Verify rejection of unsigned
   requests. In Sokel's webhook log, match the event and object ID to the upstream action, check
   the response status and emitted event count, and check the firing when a workflow subscribes.
+  Correlate provider and Sokel logs using a string delivery ID when available. Test numeric lookup
+  IDs outside the client JSON number type's safe integer range.
 - Test upstream API access and registry image pulls from the target environment. For mirrored
   images, verify the config and layer digests, pin the deployed digest, and confirm both the ready
   container and the online Sokel replica version.
