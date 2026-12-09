@@ -164,6 +164,21 @@ several consumers, or multiple environments.
    the deployed version, serving replica, and representative operation result. Keep a rollback
    reference for rolling container updates.
 
+### Live acceptance
+
+- Record the minimum permission and result for each upstream operation. Authentication, private
+  reads, writes, and webhook administration can require different scopes. Keep running the checks
+  that the test credential permits when another operation is rejected.
+- Use a disposable destination and identify objects created by the current run. Read back each
+  write by its upstream ID, then verify that temporary branches and hooks are gone and test
+  records are closed. If a list is stale, check the resource directly and use a bounded poll.
+- Record signature checks and real provider delivery separately. Verify rejection of unsigned
+  requests. In Sokel's webhook log, match the event and object ID to the upstream action, check
+  the response status and emitted event count, and check the firing when a workflow subscribes.
+- Test upstream API access and registry image pulls from the target environment. For mirrored
+  images, verify the config and layer digests, pin the deployed digest, and confirm both the ready
+  container and the online Sokel replica version.
+
 ## Ways a test is green while the thing is broken
 
 | Written like this | Why it is fake green |
