@@ -1,13 +1,9 @@
 ---
 name: sokel-plugin-dev
 description: >-
-  Write, change, port or review a Sokel plugin — a process that dials back into a
-  Sokel platform and exposes typed operations, events, webhooks and credentials.
-  Use it for "write a plugin for <service>", "add an operation / event / webhook",
-  "why doesn't the platform see my field", "port this plugin to Python/TypeScript/Go",
-  installing a plugin onto a platform, publishing it to the plugin catalog so others
-  can install it, or reviewing plugin code. Covers the toolchain, the manifest format,
-  the declare-then-implement order, and the rules that fail silently when broken.
+  Develop, test, review, or publish Sokel plugins in Go, Python, or TypeScript.
+  Use for plugin operations, events, webhooks, credentials, schema and code
+  generation, runtime registration, and catalog or multi-environment release.
 ---
 
 # Writing a Sokel plugin
@@ -68,13 +64,18 @@ a plugin ported between languages keeps its declaration instead of having it ret
 4. **Implement** the handlers. No `any`, no generics — the types are the ones you declared.
 5. **Install onto a platform and run it** — [`references/platform.md`](references/platform.md). This
    is where the access token comes from.
-6. **Exercise one operation** from the platform's debug console. It is not a simulation: a write
-   operation really writes.
-7. **Before committing** — `sokel-gen check <dir>`, build, vet, test, and both documents (below).
-8. **Publish**, once it runs for real — an entry in the catalog by pull request, with the image
-   pinned to the released version: [`references/publish.md`](references/publish.md). The manifest is
-   Chinese source text and `locales/en.json` translates every string of it; a new version is the same
-   entry with `plugin.version` raised, or CI refuses it.
+6. **Verify through the platform.** Read back the registered operation and event contracts, then
+   call a representative operation. Use a disposable destination for a live write.
+7. **Before committing**, run `sokel-gen check <dir>`, the SDK language's tests and build, and
+   verify the two documents below. For Go, include `go test -race` and `go vet`.
+8. **Publish when requested** by catalog PR using the verified artifact and its digest. Use the
+   current catalog conventions in [the publishing reference](references/publish.md).
+
+For plugins with writes, events, asynchronous tasks, or a coordinated rollout, start with the
+[development and acceptance checks](references/rules.md#complex-plugins). Identify the upstream
+version, the runtime host, the effective contract and the evidence needed at each release surface.
+For a platform-owned member of `base-plugins`, use the platform repository's
+`docs/site/plugin-dev/builtin.md` for server bindings, catalog snapshots and shared replicas.
 
 ## What ships with a plugin
 

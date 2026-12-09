@@ -112,8 +112,9 @@ call to one service's events API:
 
 Each of those routes a trigger onto the wrong object or burns a downstream run.
 
-**Fixtures must be payloads captured from the real service.** A fixture you wrote yourself grows to
-match your understanding of the API — which is precisely why it will always be green.
+Prefer sanitized captures from a real service for wire fixtures. Official examples can fill gaps
+with the source recorded. Construct repeatable transport faults and race cases separately from
+live acceptance.
 
 **Assert on the bytes actually sent.** Record them with a fake upstream, especially once an official
 SDK builds the request: your structs are then no longer the authority.
@@ -135,6 +136,30 @@ whether the payload is flattened correctly".
 
 **When a plugin drives an external CLI, check the flags against `--help` on the real version**, not
 against its documentation, and pin them in a test so the next version tells you.
+
+## Complex plugins
+
+Apply the checks relevant to the integration when it handles writes, events, asynchronous work,
+several consumers, or multiple environments.
+
+1. Confirm the official upstream contract for the target version. Record the operations, credential
+   scopes, host type, and the observable user journeys the release must pass.
+2. Declare input and output contracts before handlers. Include nested labels, types, required
+   conditions and purpose, with element fields for object arrays. Describe the key source and value
+   shape for dynamic maps. Check the generated contract against the running replica, and inspect
+   any affected saved canvas fields in the editor.
+3. Test reads, writes and events through their normal dispatch paths. For writes, classify
+   upstream rejection, conflict and unknown outcome. Test concurrent calls, stale preconditions and
+   the readback before retrying an uncertain write. For events, cover duplicate delivery, reordered
+   payloads, cursor persistence and recovery after restart. Bound call duration, pagination and
+   concurrency where the integration can accumulate work.
+4. Verify SDK generation, the wire protocol, and Sokel registration and dispatch. Record live
+   upstream evidence separately from fixture results. If a full check fails outside the change,
+   compare the same test and dependencies on a clean baseline.
+5. Confirm the published catalog and each target environment with the
+   [publication checks](publish.md#after-the-merge). Read the content a user actually sees, plus
+   the deployed version, serving replica, and representative operation result. Keep a rollback
+   reference for rolling container updates.
 
 ## Ways a test is green while the thing is broken
 
