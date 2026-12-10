@@ -34,7 +34,7 @@ Three properties shape everything else:
 | getting it onto a platform | [`references/platform.md`](references/platform.md) |
 | publishing it, so others can install it from their marketplace | [`references/publish.md`](references/publish.md) |
 | reviewing, or about to commit | [`references/rules.md`](references/rules.md) — **read this one** |
-| implementing a separate OAuth worker | [Independent authorization workers](references/manifest.md#independent-authorization-workers) — protocol, registration binding and end-to-end checks |
+| implementing a separate OAuth worker | [Independent authorization workers](references/manifest.md#independent-authorization-workers) — Google token lifecycle, GitHub repository binding, and live acceptance |
 
 The format guide, the schema and the reference declaration are also inside the binary
 (`sokel-gen docs`, `sokel-gen docs schema`, `sokel-gen example`) — the same files, so there is never

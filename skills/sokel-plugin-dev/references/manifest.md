@@ -283,6 +283,14 @@ Verify `registration` against the hex-encoded SHA-256 digest of the deployment's
 
 Test the worker's token and revoke requests against a simulated upstream. Verify the form bytes, retry behavior, and that upstream response bodies stay out of errors. Then run the actual SDK worker process against a test Sokel and simulate the full browser callback, refresh, and disconnect. Cover access-group replacement, duplicate callbacks, scope changes, token rotation, and revocation failure. Record a real account test and its deployment region separately when available.
 
+#### Repository-scoped GitHub App credentials
+
+On a compatible Sokel build, the GitHub business plugin declares `auth.OAuth("github", "offline_access")` and accepts a repository as `owner/name`. The administrator selects a GitHub App worker for business authorization. The worker returns `install_url` and consent `url` from `auth_provider_v1_github_begin`. Sokel binds the repository to signed state and checks the original browser and PKCE on callback.
+
+`auth_provider_v1_github_exchange` verifies the user and App installation through GitHub, then issues an installation access token for the single repository ID. GitHub's browser-supplied installation ID is untrusted. `auth_provider_v1_github_refresh` rechecks the same user, installation, repository, and permission before rotating the grant. `auth_provider_v1_github_revoke` receives the current installation access token. It should handle a retry after GitHub has already invalidated that token.
+
+Verify that the business plugin uses installation-token endpoints for repository listing and credential health. Also test existing personal access token and manual installation credentials. In the real-service test, verify the selected repository's access and rejection of a second private repository. For Google revocation, first verify an isolated account or Cloud project because revocation can affect other grants in that project.
+
 ### `health_check`: credential health by convention
 
 Credentials go stale (keys revoked, cookies expired). The platform does not guess — it asks the
