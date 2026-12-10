@@ -257,13 +257,39 @@ credential:
 |---|---|---|
 | `qr` | start + poll | the plugin (renders a code, polls for confirmation) |
 | `input` | start + poll + submit | the plugin (one more step: the user types something back) |
-| `oauth` | none | **the platform** (the client secret lives there; a plugin cannot build the consent URL) |
+| `oauth` | none in the business plugin | The platform's configured authorization flow |
 
 `kind: oauth` requires `provider` and may set `scopes`. Declaring auth automatically adds three
 internal operations to the contract — `auth.start` / `auth.poll` / `auth.submit` — because the
 platform's UI builds its requests from the contract and would not know what to send otherwise.
 Business operation ids are restricted to `^[a-z][a-z0-9_]*$`; the dotted namespace belongs to the
 platform, so the two cannot collide.
+
+### Independent authorization workers
+
+A business plugin declares the provider and scopes it needs with `credential.auth`. The platform owns the browser callback, its state, and the credential. On a Sokel build that supports independent OAuth, an administrator can bind the credential flow in a workspace to a separate authorization worker. The worker keeps the client secret in its deployment environment. Business plugins use the access token issued by the platform.
+
+The Google OAuth pilot uses the operations below. Declare them with `internal: true`. The `auth_provider_` prefix is reserved for platform authorization operations. Use a dedicated NATS access group and verify it with the administrator authorization-provider probe before enabling the workspace binding.
+
+| Operation | Input | Output |
+|---|---|---|
+| `auth_provider_v1_describe` | Empty | `provider` string, `login` boolean, `credentials` boolean |
+| `auth_provider_v1_begin` | `registration`, `state`, space-delimited `scopes`, optional `code_challenge` | Browser consent `url` |
+| `auth_provider_v1_exchange` | `registration`, `code`, optional `code_verifier` | `access_token`, `refresh_token`, `expires_in` seconds, granted `scopes` |
+| `auth_provider_v1_refresh` | `registration`, `refresh_token` | `access_token`, `expires_in` seconds, optional rotated `refresh_token` and granted `scopes` |
+| `auth_provider_v1_revoke` | `registration`, `refresh_token` | `revoked` boolean |
+
+Verify `registration` against the hex-encoded SHA-256 digest of the deployment's client ID, a newline, and its exact redirect URI. Keep browser state and the PKCE challenge supplied by Sokel. Treat codes and tokens as secret fields and return errors with safe messages. Report the provider's actual granted scopes. The platform checks the expected scope and callback, stores the refresh token encrypted, and limits access to each bound group.
+
+Test the worker's token and revoke requests against a simulated upstream. Verify the form bytes, retry behavior, and that upstream response bodies stay out of errors. Then run the actual SDK worker process against a test Sokel and simulate the full browser callback, refresh, and disconnect. Cover access-group replacement, duplicate callbacks, scope changes, token rotation, and revocation failure. Record a real account test and its deployment region separately when available.
+
+#### Repository-scoped GitHub App credentials
+
+On a compatible Sokel build, the GitHub business plugin declares `auth.OAuth("github", "offline_access")` and accepts a repository as `owner/name`. The administrator selects a GitHub App worker for business authorization. The worker returns `install_url` and consent `url` from `auth_provider_v1_github_begin`. Sokel binds the repository to signed state and checks the original browser and PKCE on callback.
+
+`auth_provider_v1_github_exchange` verifies the user and App installation through GitHub, then issues an installation access token for the single repository ID. GitHub's browser-supplied installation ID is untrusted. `auth_provider_v1_github_refresh` rechecks the same user, installation, repository, and permission before rotating the grant. `auth_provider_v1_github_revoke` receives the current installation access token. It should handle a retry after GitHub has already invalidated that token.
+
+Verify that the business plugin uses installation-token endpoints for repository listing and credential health. Also test existing personal access token and manual installation credentials. In the real-service test, verify the selected repository's access and rejection of a second private repository. For Google revocation, first verify an isolated account or Cloud project because revocation can affect other grants in that project.
 
 ### `health_check`: credential health by convention
 
